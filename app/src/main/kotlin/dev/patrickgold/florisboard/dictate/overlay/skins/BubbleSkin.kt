@@ -38,8 +38,28 @@ internal interface BubbleSkinHost {
     fun circle(colorRes: Int): GradientDrawable
 }
 
+/** Callback surface for skins with inline controls ([BubbleSkin.ownsInlineControls] == true). */
+internal interface BubbleBarActions {
+    fun openHistoryAndPasteMenu()
+    fun togglePause()
+    fun flushSegment()
+    fun stopRecording()
+    fun cancelRecording()
+}
+
 /** Strategy that renders the bubble for a given design; owned by the controller. */
 internal interface BubbleSkin {
+    /** True when the skin renders its own inline controls (suppressing external cancel/pause windows). */
+    val ownsInlineControls: Boolean get() = false
+
+    /**
+     * Handles a tap at ([localX], [localY]) in [root] touch-window coordinates.
+     * Return true if an inline control consumed the tap, false to fall back to the default tap action.
+     */
+    fun onTapAt(localX: Float, localY: Float): Boolean = false
+
+    /** Notifies the skin when segmented/longform mode or in-flight segment count changes. */
+    fun onSegmentedChanged(segmented: Boolean, inFlight: Int) {}
     /**
      * The visuals. Laid out in the untouchable canvas window, which is never resized while it is on
      * screen, so a design that changes shape has to do so *inside* its root.

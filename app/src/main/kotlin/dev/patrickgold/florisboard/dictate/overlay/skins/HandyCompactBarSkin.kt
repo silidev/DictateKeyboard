@@ -1,0 +1,493 @@
+/*
+ * Copyright (C) 2026 DevEmperor (Dictate)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+package dev.patrickgold.florisboard.dictate.overlay.skins
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.animation.LinearInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import dev.patrickgold.florisboard.R
+import dev.patrickgold.florisboard.dictate.DictateController
+
+/**
+ * HandyASR-inspired single-row compact floating bar (`1-Zeilen-Kompakt`):
+ * - Idle: compact circular mic button (same footprint as [PillSkin] at rest).
+ * - Recording / Paused: flat rounded pill with History/Paste menu button, live horizontal dB meter
+ *   with peak-hold (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Partial / Stop / Abort.
+ * - Transcribing / Rewording: compact working pill with spinner, status label, and Abort.
+ */
+internal class HandyCompactBarSkin(
+    private val host: BubbleSkinHost,
+    private val actions: BubbleBarActions,
+) : BubbleSkin {
+    private enum class Mode { IDLE, RECORDING, WORKING, FLASH }
+
+    private val context: Context get() = host.context
+    private val screenWidthPx: Int get() = context.resources.displayMetrics.widthPixels
+
+    private val idleSize = host.sdp(48)
+    private val barHeight = host.sdp(50)
+    private val btnSize = host.sdp(32)
+    private val btnPad = host.sdp(7)
+    private val btnGap = host.sdp(4)
+    private val horizontalPad = host.sdp(8)
+
+    private val maxBarWidth: Int
+        get() = host.sdp(320).coerceAtMost((screenWidthPx - host.dp(24)).coerceAtLeast(idleSize * 3))
+    private val workingBarWidth: Int
+        get() = host.sdp(216).coerceAtMost(maxBarWidth)
+
+    override val ownsInlineControls: Boolean = true
+    override val shapeHeight: Int = barHeight
+    override val canvasOverhang: Int get() = (maxBarWidth - idleSize).coerceAtLeast(0)
+    override val shapeWidth: Int
+        get() = when (mode) {
+            Mode.IDLE, Mode.FLASH -> idleSize
+            Mode.RECORDING -> maxBarWidth
+            Mode.WORKING -> workingBarWidth
+        }
+
+    private var mode = Mode.IDLE
+    private var mirrored: Boolean? = null
+    private var segmented = false
+    private var inFlightSegments = 0
+    private var displayedSecond = -1L
+    private var spinAnim: ValueAnimator? = null
+    private var partialSpinAnim: ValueAnimator? = null
+
+    private val isDarkTheme: Boolean
+        get() = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+    private val surfaceColor: Int
+        get() = if (isDarkTheme) 0xF5161D24.toInt() else 0xF7FFFFFF.toInt()
+    private val borderColor: Int
+        get() = if (isDarkTheme) 0x24FFFFFF else 0x200F172A
+    private val primaryTextColor: Int
+        get() = if (isDarkTheme) 0xFFEEF3F7.toInt() else 0xFF141C24.toInt()
+    private val mutedTextColor: Int
+        get() = if (isDarkTheme) 0xFF8B9BB0.toInt() else 0xFF5C6B7A.toInt()
+    private val btnSurfaceColor: Int
+        get() = if (isDarkTheme) 0xFF222C36.toInt() else 0xFFF1F5F9.toInt()
+    private val pausedAmberColor = 0xFFF59E0B.toInt()
+
+    private val bg = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = barHeight / 2f
+        setColor(host.accentColor)
+    }
+
+    // Idle / flash icon
+    private val idleIcon = ImageView(context).apply {
+        setImageResource(R.drawable.ic_dictate_overlay_mic)
+        imageTintList = ColorStateList.valueOf(host.contrastForeground(host.accentColor))
+    }
+
+    // Inline buttons
+    private val historyBtn = makeRoundButton(R.drawable.ic_dictate_history, primaryTextColor)
+    private val pauseBtn = makeRoundButton(R.drawable.ic_dictate_overlay_pause, primaryTextColor)
+    private val sendBtn = makeRoundButton(R.drawable.ic_dictate_overlay_next, host.accentColor).apply {
+        visibility = View.GONE
+    }
+    private val stopBtn = makeRoundButton(R.drawable.ic_dictate_overlay_stop, host.accentColor)
+    private val abortBtn = makeRoundButton(
+        R.drawable.ic_dictate_overlay_close,
+        host.color(R.color.dictate_overlay_recording),
+    )
+
+    // Center meter + timer column
+    private val meterView = DbLevelMeterView(context)
+    private val pausedLabel = TextView(context).apply {
+        text = context.getString(R.string.dictate__overlay_paused)
+        setTextColor(pausedAmberColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, host.sdpf(11f))
+        gravity = Gravity.CENTER
+        isSingleLine = true
+        visibility = View.GONE
+    }
+    private val timerText = TextView(context).apply {
+        setTextColor(mutedTextColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, host.sdpf(10.5f))
+        fontFeatureSettings = "tnum"
+        gravity = Gravity.CENTER
+        isSingleLine = true
+        textDirection = View.TEXT_DIRECTION_LTR
+        text = formatElapsed(0)
+    }
+    private val centerCol = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        addView(meterView, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            host.sdp(14),
+        ))
+        addView(pausedLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            host.sdp(14),
+        ))
+        addView(timerText, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = host.sdp(2) })
+    }
+
+    // Working spinner + label
+    private val workSpinner = ImageView(context).apply {
+        setImageResource(R.drawable.ic_dictate_overlay_spinner)
+        imageTintList = ColorStateList.valueOf(host.accentColor)
+        visibility = View.GONE
+    }
+    private val workLabel = TextView(context).apply {
+        setTextColor(primaryTextColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, host.sdpf(12.5f))
+        isSingleLine = true
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+    }
+
+    private val barRow: LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = bg
+        elevation = host.sdpf(6f)
+        minimumHeight = barHeight
+        minimumWidth = idleSize
+        setPadding(host.sdp(12), 0, host.sdp(12), 0)
+
+        addView(idleIcon, LinearLayout.LayoutParams(host.sdp(24), host.sdp(24)))
+        addView(historyBtn, btnLp(marginEnd = btnGap))
+        addView(centerCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = host.sdp(4)
+            marginEnd = host.sdp(6)
+        })
+        addView(workSpinner, LinearLayout.LayoutParams(host.sdp(20), host.sdp(20)).apply {
+            marginStart = host.sdp(4)
+            marginEnd = host.sdp(8)
+        })
+        addView(workLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = host.sdp(6)
+        })
+        addView(pauseBtn, btnLp(marginEnd = btnGap))
+        addView(sendBtn, btnLp(marginEnd = btnGap))
+        addView(stopBtn, btnLp(marginEnd = btnGap))
+        addView(abortBtn, btnLp(marginEnd = 0))
+    }
+
+    override val root: View = FrameLayout(context).apply {
+        minimumWidth = idleSize + 2 * canvasOverhang
+        minimumHeight = barHeight
+        clipChildren = false
+        clipToPadding = false
+        elevation = host.sdpf(6f)
+        addView(barRow, FrameLayout.LayoutParams(idleSize, barHeight))
+    }
+
+    @SuppressLint("RtlHardcoded")
+    override fun onAnchorSideChanged(onRight: Boolean) {
+        if (mirrored == onRight) return
+        mirrored = onRight
+        val overhang = canvasOverhang
+        barRow.layoutParams = (barRow.layoutParams as FrameLayout.LayoutParams).apply {
+            gravity = (if (onRight) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
+            leftMargin = if (onRight) 0 else overhang
+            rightMargin = if (onRight) overhang else 0
+        }
+    }
+
+    override fun applyState(state: DictateController.UiState) {
+        stopSpin()
+        when (state) {
+            is DictateController.UiState.Recording -> {
+                mode = Mode.RECORDING
+                applyBarStyle(active = true)
+                idleIcon.visibility = View.GONE
+                historyBtn.visibility = View.VISIBLE
+                centerCol.visibility = View.VISIBLE
+                workSpinner.visibility = View.GONE
+                workLabel.visibility = View.GONE
+                pauseBtn.visibility = View.VISIBLE
+                sendBtn.visibility = if (segmented) View.VISIBLE else View.GONE
+                stopBtn.visibility = View.VISIBLE
+                abortBtn.visibility = View.VISIBLE
+
+                if (state.paused) {
+                    meterView.visibility = View.GONE
+                    pausedLabel.visibility = View.VISIBLE
+                    pauseBtn.setImageResource(R.drawable.ic_dictate_overlay_resume)
+                    styleRoundButton(pauseBtn, pausedAmberColor, ColorUtils.setAlphaComponent(pausedAmberColor, 40))
+                } else {
+                    pausedLabel.visibility = View.GONE
+                    meterView.visibility = View.VISIBLE
+                    pauseBtn.setImageResource(R.drawable.ic_dictate_overlay_pause)
+                    styleRoundButton(pauseBtn, primaryTextColor, btnSurfaceColor)
+                }
+                if (state.accumulatedMs == 0L && !state.paused) {
+                    meterView.reset()
+                    timerText.text = formatElapsed(0)
+                    displayedSecond = 0L
+                }
+                updateBarSize(maxBarWidth)
+            }
+            is DictateController.UiState.Transcribing -> showWorking(R.string.dictate__overlay_transcribing)
+            is DictateController.UiState.Rewording -> showWorking(R.string.dictate__overlay_rewording)
+            else -> {
+                mode = Mode.IDLE
+                stopPartialSpin()
+                applyBarStyle(active = false, circleColor = host.accentColor)
+                showSingleCircleIcon(R.drawable.ic_dictate_overlay_mic, host.accentColor)
+            }
+        }
+    }
+
+    override fun showFlash(kind: BubbleFlashKind) {
+        mode = Mode.FLASH
+        stopSpin()
+        stopPartialSpin()
+        val (colorRes, iconRes) = when (kind) {
+            BubbleFlashKind.ERROR -> R.color.dictate_overlay_recording to R.drawable.ic_dictate_overlay_error
+            BubbleFlashKind.SUCCESS -> R.color.dictate_overlay_success to R.drawable.ic_dictate_overlay_check
+        }
+        val c = host.color(colorRes)
+        applyBarStyle(active = false, circleColor = c)
+        showSingleCircleIcon(iconRes, c)
+    }
+
+    override fun onRecordingTick(level: Float, elapsedMs: Long) {
+        meterView.push(level)
+        val sec = elapsedMs / 1000L
+        if (sec != displayedSecond) {
+            displayedSecond = sec
+            timerText.text = formatElapsed(elapsedMs)
+        }
+    }
+
+    override fun onSegmentedChanged(segmented: Boolean, inFlight: Int) {
+        this.segmented = segmented
+        this.inFlightSegments = inFlight
+        if (mode == Mode.RECORDING) {
+            sendBtn.visibility = if (segmented) View.VISIBLE else View.GONE
+        }
+        if (inFlight > 0) {
+            startPartialSpin()
+        } else {
+            stopPartialSpin()
+        }
+    }
+
+    override fun onTapAt(localX: Float, localY: Float): Boolean {
+        if (mode == Mode.IDLE || mode == Mode.FLASH) return false
+        val rowW = barRow.width
+        if (rowW <= 0 || shapeWidth <= 0) return true
+        val mappedX = localX * (rowW.toFloat() / shapeWidth.toFloat())
+        val slop = host.dp(4)
+
+        fun hits(v: View): Boolean {
+            if (v.visibility != View.VISIBLE) return false
+            return mappedX >= (v.left - slop) && mappedX <= (v.right + slop) &&
+                localY >= (v.top - slop) && localY <= (v.bottom + slop)
+        }
+
+        when {
+            hits(historyBtn) -> actions.openHistoryAndPasteMenu()
+            hits(pauseBtn) -> actions.togglePause()
+            hits(sendBtn) -> actions.flushSegment()
+            hits(stopBtn) -> actions.stopRecording()
+            hits(abortBtn) -> actions.cancelRecording()
+        }
+        return true
+    }
+
+    override fun destroy() {
+        stopSpin()
+        stopPartialSpin()
+    }
+
+    private fun showWorking(labelRes: Int) {
+        mode = Mode.WORKING
+        stopPartialSpin()
+        applyBarStyle(active = true)
+        idleIcon.visibility = View.GONE
+        historyBtn.visibility = View.GONE
+        centerCol.visibility = View.GONE
+        pauseBtn.visibility = View.GONE
+        sendBtn.visibility = View.GONE
+        stopBtn.visibility = View.GONE
+        workSpinner.visibility = View.VISIBLE
+        workLabel.visibility = View.VISIBLE
+        workLabel.text = context.getString(labelRes)
+        abortBtn.visibility = View.VISIBLE
+        updateBarSize(workingBarWidth)
+        startSpin()
+    }
+
+    private fun showSingleCircleIcon(resId: Int, bgColor: Int) {
+        historyBtn.visibility = View.GONE
+        centerCol.visibility = View.GONE
+        workSpinner.visibility = View.GONE
+        workLabel.visibility = View.GONE
+        pauseBtn.visibility = View.GONE
+        sendBtn.visibility = View.GONE
+        stopBtn.visibility = View.GONE
+        abortBtn.visibility = View.GONE
+        idleIcon.visibility = View.VISIBLE
+        idleIcon.setImageResource(resId)
+        idleIcon.imageTintList = ColorStateList.valueOf(host.contrastForeground(bgColor))
+        updateBarSize(idleSize)
+    }
+
+    private fun applyBarStyle(active: Boolean, circleColor: Int = host.accentColor) {
+        if (active) {
+            bg.setColor(surfaceColor)
+            bg.setStroke(host.dp(1).coerceAtLeast(1), borderColor)
+            barRow.setPadding(horizontalPad, 0, horizontalPad, 0)
+        } else {
+            bg.setColor(circleColor)
+            bg.setStroke(0, Color.TRANSPARENT)
+            barRow.setPadding(host.sdp(12), 0, host.sdp(12), 0)
+        }
+    }
+
+    private fun updateBarSize(width: Int) {
+        val height = if (mode == Mode.IDLE || mode == Mode.FLASH) idleSize else barHeight
+        val lp = barRow.layoutParams
+        lp.width = width
+        lp.height = height
+        barRow.layoutParams = lp
+    }
+
+    private fun makeRoundButton(iconRes: Int, tint: Int): ImageView = ImageView(context).apply {
+        setImageResource(iconRes)
+        setPadding(btnPad, btnPad, btnPad, btnPad)
+        styleRoundButton(this, tint, btnSurfaceColor)
+    }
+
+    private fun styleRoundButton(btn: ImageView, tint: Int, fill: Int) {
+        btn.imageTintList = ColorStateList.valueOf(tint)
+        btn.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(fill)
+            setStroke(host.dp(1).coerceAtLeast(1), borderColor)
+        }
+    }
+
+    private fun btnLp(marginEnd: Int) = LinearLayout.LayoutParams(btnSize, btnSize).apply {
+        this.marginEnd = marginEnd
+    }
+
+    private fun startSpin() {
+        spinAnim?.cancel()
+        spinAnim = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 900
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            interpolator = LinearInterpolator()
+            addUpdateListener { workSpinner.rotation = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    private fun stopSpin() {
+        spinAnim?.cancel()
+        spinAnim = null
+        workSpinner.rotation = 0f
+    }
+
+    private fun startPartialSpin() {
+        sendBtn.setImageResource(R.drawable.ic_dictate_overlay_spinner)
+        if (partialSpinAnim?.isRunning == true) return
+        partialSpinAnim = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 800
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            interpolator = LinearInterpolator()
+            addUpdateListener { sendBtn.rotation = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    private fun stopPartialSpin() {
+        partialSpinAnim?.cancel()
+        partialSpinAnim = null
+        sendBtn.rotation = 0f
+        sendBtn.setImageResource(R.drawable.ic_dictate_overlay_next)
+    }
+
+    private fun formatElapsed(ms: Long): String {
+        val totalSec = (ms / 1000).toInt()
+        return "%d:%02d".format(totalSec / 60, totalSec % 60)
+    }
+
+    /** Horizontal dB level meter with peak-hold indicator matching HandyASR's RecordingOverlay. */
+    private inner class DbLevelMeterView(context: Context) : View(context) {
+        private var level = 0f
+        private var peak = 0f
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ColorUtils.setAlphaComponent(mutedTextColor, 64)
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = host.accentColor
+        }
+        private val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+        }
+        private val trackRect = RectF()
+        private val fillRect = RectF()
+
+        fun push(rawLevel: Float) {
+            val clamped = rawLevel.coerceIn(0f, 1f)
+            level = clamped
+            peak = if (clamped > peak) clamped else peak * 0.92f + clamped * 0.08f
+            invalidate()
+        }
+
+        fun reset() {
+            level = 0f
+            peak = 0f
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val barH = host.dpf(8f).coerceAtMost(h)
+            val top = (h - barH) / 2f
+            val r = barH / 2f
+            trackRect.set(0f, top, w, top + barH)
+            canvas.drawRoundRect(trackRect, r, r, trackPaint)
+
+            val fillW = (w * level).coerceIn(0f, w)
+            if (fillW > 0f) {
+                fillRect.set(0f, top, fillW, top + barH)
+                canvas.drawRoundRect(fillRect, r, r, fillPaint)
+            }
+
+            val peakW = host.dpf(2f)
+            val peakX = (w * peak).coerceIn(0f, w - peakW)
+            canvas.drawRect(peakX, top, peakX + peakW, top + barH, peakPaint)
+        }
+    }
+}

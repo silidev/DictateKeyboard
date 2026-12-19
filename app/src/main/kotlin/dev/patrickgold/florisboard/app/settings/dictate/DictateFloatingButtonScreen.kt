@@ -259,6 +259,11 @@ fun DictateFloatingButtonScreen() = FlorisScreen {
                         stringRes(R.string.dictate__floating_button_design_lattice),
                         stringRes(R.string.dictate__floating_button_design_lattice_summary),
                     )
+                    entry(
+                        DictateFloatingButtonDesign.HANDY_BAR,
+                        stringRes(R.string.dictate__floating_button_design_handy_bar),
+                        stringRes(R.string.dictate__floating_button_design_handy_bar_summary),
+                    )
                 },
             )
 

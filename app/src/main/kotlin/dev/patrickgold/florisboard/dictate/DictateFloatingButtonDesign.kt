@@ -32,5 +32,8 @@ enum class DictateFloatingButtonDesign {
     AURORA,
 
     /** A sphere of dots that wires itself while idle, ripples with the voice, and twists while working (#253). */
-    LATTICE;
+    LATTICE,
+
+    /** Single-row HandyASR-inspired compact bar with horizontal dB meter, timer, and inline controls. */
+    HANDY_BAR;
 }

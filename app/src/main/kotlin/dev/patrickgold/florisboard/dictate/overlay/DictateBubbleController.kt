@@ -58,14 +58,18 @@ import dev.patrickgold.florisboard.dictate.recognition.RecognitionBridge
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonDesign
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonShowWhen
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonSize
+import dev.patrickgold.florisboard.dictate.data.history.DictateHistoryEntry
+import dev.patrickgold.florisboard.dictate.data.history.DictateHistoryStore
 import dev.patrickgold.florisboard.dictate.data.prompts.PromptModel
 import dev.patrickgold.florisboard.dictate.data.prompts.PromptsDatabaseHelper
 import dev.patrickgold.florisboard.dictate.data.prompts.snippetBody
 import dev.patrickgold.florisboard.dictate.overlay.skins.AuroraSkin
+import dev.patrickgold.florisboard.dictate.overlay.skins.BubbleBarActions
 import dev.patrickgold.florisboard.dictate.overlay.skins.BubbleFlashKind
 import dev.patrickgold.florisboard.dictate.overlay.skins.BubbleSkin
 import dev.patrickgold.florisboard.dictate.overlay.skins.BubbleSkinHost
 import dev.patrickgold.florisboard.dictate.overlay.skins.CloudSkin
+import dev.patrickgold.florisboard.dictate.overlay.skins.HandyCompactBarSkin
 import dev.patrickgold.florisboard.dictate.overlay.skins.LatticeSkin
 import dev.patrickgold.florisboard.dictate.overlay.skins.OrbSkin
 import dev.patrickgold.florisboard.dictate.overlay.skins.PillSkin
@@ -78,6 +82,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -274,7 +279,13 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         scope.launch {
             // A long-form dictation (#460) is known to be one only just after it reached Recording, and
             // stops being one just before it leaves it, so the pause slot also follows this flag.
-            DictateController.segmentedRecording.collect { managePause(DictateController.state.value, added) }
+            combine(
+                DictateController.segmentedRecording,
+                DictateController.segmentsInFlight,
+            ) { segmented, inFlight -> segmented to inFlight }.collect { (segmented, inFlight) ->
+                managePause(DictateController.state.value, added)
+                skin?.onSegmentedChanged(segmented, inFlight)
+            }
         }
         scope.launch {
             DictateController.segmentFlushCount.collect { count -> if (count > 0) pulseNext() }
@@ -455,6 +466,12 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     // --- Cancel button (shown while recording) ---------------------------------------------------
 
     private fun manageCancel(state: DictateController.UiState, shown: Boolean) {
+        if (skin?.ownsInlineControls == true) {
+            cancelShowJob?.cancel()
+            cancelShowJob = null
+            hideCancel()
+            return
+        }
         if (shown && state is DictateController.UiState.Recording && prefs.dictate.floatingButtonCancelEnabled.get()) {
             if (cancelAdded || cancelShowJob?.isActive == true) return
             // A few frames later: adding a window is a round trip to the window manager, and the pill's
@@ -535,6 +552,12 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
      * without it the "Next button" mode would have no way to cut at all.
      */
     private fun managePause(state: DictateController.UiState, shown: Boolean) {
+        if (skin?.ownsInlineControls == true) {
+            pauseShowJob?.cancel()
+            pauseShowJob = null
+            hidePause()
+            return
+        }
         val wanted = DictateController.segmentedRecording.value || prefs.dictate.floatingButtonPauseEnabled.get()
         if (shown && state is DictateController.UiState.Recording && wanted) {
             if (pauseAdded) {
@@ -1108,6 +1131,122 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         }
     }
 
+    private fun showHistoryAndPasteMenu() {
+        if (menuAdded) {
+            hidePromptMenu()
+            return
+        }
+        scope.launch {
+            val entries: List<DictateHistoryEntry> = withContext(Dispatchers.IO) {
+                runCatching { DictateHistoryStore.flow(context).first().take(5) }.getOrDefault(emptyList())
+            }
+            if (menuAdded) return@launch
+            val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            fun addRow(label: String, iconRes: Int, bold: Boolean, onClick: () -> Unit) {
+                list.addView(
+                    TextView(context).apply {
+                        text = label
+                        setTextColor(color(R.color.dictate_overlay_icon))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                        if (bold) setTypeface(typeface, Typeface.BOLD)
+                        maxLines = 2
+                        val hz = dp(16)
+                        val vt = dp(11)
+                        setPadding(hz, vt, hz, vt)
+                        setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
+                        compoundDrawablePadding = dp(12)
+                        TextViewCompat.setCompoundDrawableTintList(
+                            this,
+                            ColorStateList.valueOf(color(R.color.dictate_overlay_icon)),
+                        )
+                        setOnClickListener {
+                            hidePromptMenu()
+                            onClick()
+                        }
+                    },
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            addRow(context.getString(R.string.dictate__overlay_paste_last), R.drawable.ic_dictate_overlay_undo, bold = true) {
+                DictateController.reinsertLastDictation(context)
+            }
+            list.addView(menuDivider(), LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(1).coerceAtLeast(1),
+            ).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(4)
+            })
+            if (entries.isEmpty()) {
+                list.addView(TextView(context).apply {
+                    text = context.getString(R.string.dictate__overlay_history_empty)
+                    setTextColor(ColorUtils.setAlphaComponent(color(R.color.dictate_overlay_icon), 160))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setPadding(dp(16), dp(10), dp(16), dp(10))
+                })
+            } else {
+                entries.forEach { entry ->
+                    val preview = entry.text.replace('\n', ' ').trim().take(72)
+                    addRow(preview, R.drawable.ic_dictate_history, bold = false) {
+                        DictateAccessibilityService.injectText(entry.text)
+                    }
+                }
+            }
+            val maxWidth = (screenWidth() * MENU_MAX_WIDTH).toInt() - dp(2 * MENU_PADDING_DP)
+            val maxHeight = (screenHeight() * MENU_MAX_HEIGHT).toInt() - dp(2 * MENU_PADDING_DP)
+            val scroll = object : ScrollView(context) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    super.onMeasure(
+                        MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST),
+                    )
+                }
+            }.apply {
+                addView(list, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                ))
+            }
+            val card = FrameLayout(context).apply {
+                background = roundedRect(color(R.color.dictate_overlay_menu_surface), dpf(16f))
+                val p = dp(MENU_PADDING_DP)
+                setPadding(p, p, p, p)
+                clipToOutline = true
+                isClickable = true
+                elevation = dpf(8f)
+                addView(scroll, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                ))
+            }
+            val scrim = FrameLayout(context).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener { hidePromptMenu() }
+                addView(card, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER,
+                ))
+            }
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT,
+            )
+            menuView = scrim
+            runCatching {
+                service.noteOwnWindowChange()
+                windowManager.addView(scrim, lp)
+                menuAdded = true
+            }
+        }
+    }
+
     private fun hidePromptMenu() {
         val v = menuView
         if (menuAdded && v != null) runCatching { windowManager.removeView(v) }
@@ -1229,6 +1368,20 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         override fun circle(colorRes: Int): GradientDrawable = this@DictateBubbleController.circle(colorRes)
     }
 
+    private val barActions = object : BubbleBarActions {
+        override fun openHistoryAndPasteMenu() = showHistoryAndPasteMenu()
+        override fun togglePause() {
+            DictateController.togglePause()
+        }
+        override fun flushSegment() {
+            DictateController.flushSegment(context)
+        }
+        override fun stopRecording() = onTap()
+        override fun cancelRecording() {
+            DictateController.cancelOrDiscardSegment(context)
+        }
+    }
+
     private fun createView(): View {
         val newSkin = when (currentDesign) {
             DictateFloatingButtonDesign.RING -> RingSkin(skinHost)
@@ -1237,7 +1390,12 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             DictateFloatingButtonDesign.CLOUD -> CloudSkin(skinHost)
             DictateFloatingButtonDesign.AURORA -> AuroraSkin(skinHost)
             DictateFloatingButtonDesign.LATTICE -> LatticeSkin(skinHost)
+            DictateFloatingButtonDesign.HANDY_BAR -> HandyCompactBarSkin(skinHost, barActions)
         }
+        newSkin.onSegmentedChanged(
+            DictateController.segmentedRecording.value,
+            DictateController.segmentsInFlight.value,
+        )
         skin = newSkin
         // Before the first layout pass: a pill built for the right edge has to be mirrored already when it
         // is measured, or its first frame is the unmirrored one. Pushed straight at the skin rather than
@@ -1397,7 +1555,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
                     v.removeCallbacks(longPress)
                     when {
                         longPressFired -> Unit // handled by the long-press (prompt menu)
-                        !moved -> onTap()
+                        !moved -> if (skin?.onTapAt(e.x, e.y) != true) onTap()
                         // When snapping is off the bubble stays where it was dropped (already clamped within
                         // the screen by ACTION_MOVE); otherwise it animates to the nearer side edge.
                         prefs.dictate.floatingButtonSnapToEdge.get() -> snapToEdge()
