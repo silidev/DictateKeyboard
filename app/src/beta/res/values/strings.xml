@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="floris_app_name" translatable="false" type="string">Dictate Beta</item>
+    <string name="app_name_full" translatable="false">Dictate Beta</string>
+    <string name="settings__title">Dictate Beta Settings</string>
+    <string name="dictate__title">Dictate Beta</string>
+    <string name="dictate__accessibility_service_label">Dictate Beta floating button</string>
+    <string name="dictate__voice_ime_label">Dictate Beta voice input</string>
+    <string name="dictate__import_share_label">Transcribe (Beta)</string>
+    <string name="sticker__import_share_label">Save as sticker (Beta)</string>
 </resources>

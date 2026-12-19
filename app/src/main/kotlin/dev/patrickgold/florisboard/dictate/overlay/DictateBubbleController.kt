@@ -47,6 +47,7 @@ import android.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.widget.TextViewCompat
+import dev.patrickgold.florisboard.BuildConfig
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.FlorisAppActivity
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
@@ -121,6 +122,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
      * travel, clamping, where the side buttons go — is asked of this one; the canvas follows it.
      */
     private var rootView: View? = null
+    private var betaBadgeView: TextView? = null
     private var skin: BubbleSkin? = null
     private var params: WindowManager.LayoutParams? = null
     private var added = false
@@ -456,6 +458,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             scaleX = 1f
             scaleY = 1f
         }
+        betaBadgeView?.alpha = 1f
         hideCancel()
         pauseShowJob?.cancel()
         hidePause()
@@ -1403,7 +1406,43 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         newSkin.onAnchorSideChanged(sideIsRight)
         // The window the finger meets: a transparent view sized to the shape the user sees. The visuals
         // live in a window of their own — see [positionVisual] for why.
-        val root = View(context)
+        val root: View = if (BuildConfig.BUILD_TYPE != "release") {
+            val badge = TextView(context).apply {
+                text = "BETA"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 7.5f)
+                setTypeface(Typeface.DEFAULT_BOLD)
+                includeFontPadding = false
+                setPadding(dp(3), dp(1), dp(3), dp(1))
+                background = GradientDrawable().apply {
+                    setColor(0xFFFF8F00.toInt())
+                    cornerRadius = dpf(6f)
+                    setStroke(dp(1), 0xCC000000.toInt())
+                }
+                isClickable = false
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            betaBadgeView = badge
+            FrameLayout(context).apply {
+                clipChildren = false
+                clipToPadding = false
+                addView(
+                    badge,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP or Gravity.END,
+                    ).apply {
+                        topMargin = dp(1)
+                        marginEnd = dp(1)
+                    },
+                )
+            }
+        } else {
+            betaBadgeView = null
+            View(context)
+        }
         attachTouch(root)
         // React only when the view's *width* changes (the pill expanding/collapsing). A plain position
         // change from dragging/snapping also fires this listener, and re-clamping then would fight the
@@ -1440,6 +1479,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         skin?.destroy()
         skin = null
         rootView = null
+        betaBadgeView = null
         visualParams = null
         // The side buttons are built once at the scale in force at the time and then cached, so
         // without dropping them here they kept the size they were born with — which is how a smaller button
@@ -1988,6 +2028,10 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             .scaleY(if (dim) 0.5f else 1f)
             .setDuration(200)
             .start()
+        betaBadgeView?.animate()
+            ?.alpha(if (dim) 0.45f else 1f)
+            ?.setDuration(200)
+            ?.start()
         // Keep the undo button in step with the bubble: hide it while dimmed, restore it on wake.
         if (dim) hideUndo() else manageUndo(DictateController.state.value, added)
     }

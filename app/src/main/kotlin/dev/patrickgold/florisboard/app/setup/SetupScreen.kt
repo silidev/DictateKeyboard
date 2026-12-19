@@ -132,6 +132,26 @@ fun SetupScreen() = FlorisScreen {
     val prefs by FlorisPreferenceStore
     val scope = rememberCoroutineScope()
 
+    fun cancelSetup() {
+        scope.launch {
+            if (prefs.internal.notificationPermissionState.get() == NotificationPermissionState.NOT_SET) {
+                prefs.internal.notificationPermissionState.set(NotificationPermissionState.DENIED)
+            }
+            prefs.internal.isImeSetUp.set(true)
+        }
+        navController.navigate(Routes.Settings.Home) {
+            popUpTo(Routes.Setup.Screen) {
+                inclusive = true
+            }
+        }
+    }
+
+    actions {
+        TextButton(onClick = ::cancelSetup) {
+            Text(text = stringRes(R.string.action__cancel))
+        }
+    }
+
     val isFlorisBoardEnabled by InputMethodUtils.observeIsFlorisboardEnabled(foregroundOnly = true)
     val isFlorisBoardSelected by InputMethodUtils.observeIsFlorisboardSelected(foregroundOnly = true)
     val hasNotificationPermission by prefs.internal.notificationPermissionState.collectAsState()
