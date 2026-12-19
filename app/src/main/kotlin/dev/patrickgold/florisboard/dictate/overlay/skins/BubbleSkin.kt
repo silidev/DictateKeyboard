@@ -49,6 +49,12 @@ internal interface BubbleBarActions {
 
 /** Strategy that renders the bubble for a given design; owned by the controller. */
 internal interface BubbleSkin {
+    /**
+     * Explicit width in px for the visual canvas window when wider than the screen (avoids Android's
+     * WRAP_CONTENT clamping to screenWidth); null keeps WRAP_CONTENT.
+     */
+    val canvasWidth: Int? get() = null
+
     /** True when the skin renders its own inline controls (suppressing external cancel/pause windows). */
     val ownsInlineControls: Boolean get() = false
 

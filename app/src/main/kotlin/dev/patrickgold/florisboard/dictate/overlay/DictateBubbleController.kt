@@ -1440,6 +1440,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         skin?.destroy()
         skin = null
         rootView = null
+        visualParams = null
         // The side buttons are built once at the scale in force at the time and then cached, so
         // without dropping them here they kept the size they were born with — which is how a smaller button
         // ended up beside a cancel circle bigger than itself.
@@ -1480,7 +1481,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     /** Params for the canvas window; see [positionVisual] for what it is and why it is untouchable. */
     private fun createVisualParams(): WindowManager.LayoutParams {
         return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            skin?.canvasWidth ?: WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or

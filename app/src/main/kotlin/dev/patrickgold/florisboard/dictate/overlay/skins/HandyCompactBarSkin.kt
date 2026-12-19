@@ -63,6 +63,7 @@ internal class HandyCompactBarSkin(
     override val ownsInlineControls: Boolean = true
     override val shapeHeight: Int = barHeight
     override val canvasOverhang: Int get() = (maxBarWidth - idleSize).coerceAtLeast(0)
+    override val canvasWidth: Int get() = idleSize + 2 * canvasOverhang
     override val shapeWidth: Int
         get() = when (mode) {
             Mode.IDLE, Mode.FLASH -> idleSize
