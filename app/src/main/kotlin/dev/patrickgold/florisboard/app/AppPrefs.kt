@@ -688,11 +688,11 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
         )
         val floatingButtonMenuHistory = boolean(
             key = "dictate__floating_button_menu_history",
-            default = false,
+            default = true,
         )
         val floatingButtonMenuSettings = boolean(
             key = "dictate__floating_button_menu_settings",
-            default = false,
+            default = true,
         )
         // --- Output behavior (roadmap section 10) ------------------------------------------------
         // Press Enter / trigger the editor action automatically after committing a transcription.

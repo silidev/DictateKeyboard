@@ -1246,6 +1246,7 @@
     <string name="dictate__overlay_transcribing">Transkribiere…</string>
     <string name="dictate__overlay_rewording">Formuliere um…</string>
     <string name="dictate__overlay_history_empty">Keine letzten Diktate</string>
+    <string name="dictate__overlay_discard_remaining">Nicht weiter transkribieren</string>
     <string name="dictate__floating_button_size_title">Buttongröße</string>
     <string name="dictate__floating_button_size_small">Klein</string>
     <string name="dictate__floating_button_size_medium">Mittel</string>

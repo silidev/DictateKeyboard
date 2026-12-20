@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16"
+    android:tint="@color/dictate_overlay_icon">
+    <path
+        android:pathData="M5.8,3.5H4.7C4.04,3.5 3.5,4.04 3.5,4.7v7.6c0,0.66 0.54,1.2 1.2,1.2h6.6c0.66,0 1.2,-0.54 1.2,-1.2V4.7c0,-0.66 -0.54,-1.2 -1.2,-1.2h-1.1"
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M6.4,2h3.2c0.33,0 0.6,0.27 0.6,0.6v1.2c0,0.33 -0.27,0.6 -0.6,0.6H6.4c-0.33,0 -0.6,-0.27 -0.6,-0.6V2.6c0,-0.33 0.27,-0.6 0.6,-0.6z"
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+</vector>

@@ -934,6 +934,16 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             DictateController.holdForLocalModel(context)
             return
         }
+        if (state is DictateController.UiState.Recording ||
+            state is DictateController.UiState.Transcribing ||
+            state is DictateController.UiState.Rewording
+        ) {
+            if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
+            cancelDim()
+            applyDim(false)
+            showRecordingContextMenu()
+            return
+        }
         // Rewording only makes sense when not already recording/transcribing. A parked nudge is neither —
         // and used to make this menu open into nothing, the same way it blocked [applyPrompt] (#339).
         if (state !is DictateController.UiState.Idle && state !is DictateController.UiState.Error &&
@@ -1250,6 +1260,72 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         }
     }
 
+    private fun showRecordingContextMenu() {
+        if (menuAdded) {
+            hidePromptMenu()
+            return
+        }
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val discardColor = color(R.color.dictate_overlay_recording)
+        list.addView(
+            TextView(context).apply {
+                text = context.getString(R.string.dictate__overlay_discard_remaining)
+                setTextColor(discardColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTypeface(typeface, Typeface.BOLD)
+                maxLines = 2
+                val hz = dp(16)
+                val vt = dp(12)
+                setPadding(hz, vt, hz, vt)
+                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_dictate_overlay_close, 0, 0, 0)
+                compoundDrawablePadding = dp(12)
+                TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(discardColor))
+                setOnClickListener {
+                    hidePromptMenu()
+                    DictateController.cancelOrDiscardSegment(context)
+                }
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        val card = FrameLayout(context).apply {
+            background = roundedRect(color(R.color.dictate_overlay_menu_surface), dpf(16f))
+            val p = dp(MENU_PADDING_DP)
+            setPadding(p, p, p, p)
+            clipToOutline = true
+            isClickable = true
+            elevation = dpf(8f)
+            addView(list, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+            ))
+        }
+        val scrim = FrameLayout(context).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener { hidePromptMenu() }
+            addView(card, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ))
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        )
+        menuView = scrim
+        runCatching {
+            service.noteOwnWindowChange()
+            windowManager.addView(scrim, lp)
+            menuAdded = true
+        }
+    }
+
     private fun hidePromptMenu() {
         val v = menuView
         if (menuAdded && v != null) runCatching { windowManager.removeView(v) }
@@ -1373,6 +1449,9 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
 
     private val barActions = object : BubbleBarActions {
         override fun openHistoryAndPasteMenu() = showHistoryAndPasteMenu()
+        override fun pasteLast() {
+            DictateController.reinsertLastDictation(context)
+        }
         override fun togglePause() {
             DictateController.togglePause()
         }

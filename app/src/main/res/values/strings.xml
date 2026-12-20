@@ -1988,6 +1988,7 @@
     <string name="dictate__overlay_transcribing" comment="Compact overlay status label while transcribing">Transcribing…</string>
     <string name="dictate__overlay_rewording" comment="Compact overlay status label while rewording">Rewording…</string>
     <string name="dictate__overlay_history_empty" comment="Overlay menu placeholder when history is empty">No recent dictations</string>
+    <string name="dictate__overlay_discard_remaining" comment="Recording overlay long-press menu item to discard remaining untranscribed audio">Don\'t transcribe any further</string>
     <string name="dictate__floating_button_size_title" comment="Title of the floating-button size picker">Button size</string>
     <string name="dictate__floating_button_size_small" comment="Floating-button size option">Small</string>
     <string name="dictate__floating_button_size_medium" comment="Floating-button size option">Medium</string>

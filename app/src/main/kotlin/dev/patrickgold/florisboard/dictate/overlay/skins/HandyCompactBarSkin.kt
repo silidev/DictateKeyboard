@@ -35,9 +35,9 @@ import dev.patrickgold.florisboard.dictate.DictateController
 /**
  * HandyASR-inspired single-row compact floating bar (`1-Zeilen-Kompakt`):
  * - Idle: compact circular mic button (same footprint as [PillSkin] at rest).
- * - Recording / Paused: flat rounded pill with History/Paste menu button, live horizontal dB meter
- *   with peak-hold (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Transcribe / Close.
- * - Transcribing / Rewording: compact working pill with spinner, status label, and Abort.
+ * - Recording / Paused: flat rounded pill with History & Paste buttons, live horizontal dB meter
+ *   with peak-hold (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Transcribe / Stop.
+ * - Transcribing / Rewording: compact working pill with spinner, status label, and red X Abort.
  */
 internal class HandyCompactBarSkin(
     private val host: BubbleSkinHost,
@@ -109,8 +109,10 @@ internal class HandyCompactBarSkin(
 
     // Inline buttons
     private val historyBtn = makeRoundButton(R.drawable.ic_dictate_history, primaryTextColor)
+    private val pasteBtn = makeRoundButton(R.drawable.ic_dictate_overlay_paste, primaryTextColor)
     private val pauseBtn = makeRoundButton(R.drawable.ic_dictate_overlay_pause, primaryTextColor)
     private val sendBtn = makeRoundButton(R.drawable.ic_dictate_overlay_transcribe, host.accentColor)
+    private val stopBtn = makeRoundButton(R.drawable.ic_dictate_overlay_stop, primaryTextColor)
     private val abortBtn = makeRoundButton(
         R.drawable.ic_dictate_overlay_close,
         host.color(R.color.dictate_overlay_recording),
@@ -177,6 +179,7 @@ internal class HandyCompactBarSkin(
 
         addView(idleIcon, LinearLayout.LayoutParams(host.sdp(24), host.sdp(24)))
         addView(historyBtn, btnLp(marginEnd = btnGap))
+        addView(pasteBtn, btnLp(marginEnd = btnGap))
         addView(centerCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginStart = host.sdp(4)
             marginEnd = host.sdp(6)
@@ -190,6 +193,7 @@ internal class HandyCompactBarSkin(
         })
         addView(pauseBtn, btnLp(marginEnd = btnGap))
         addView(sendBtn, btnLp(marginEnd = btnGap))
+        addView(stopBtn, btnLp(marginEnd = 0))
         addView(abortBtn, btnLp(marginEnd = 0))
     }
 
@@ -222,12 +226,14 @@ internal class HandyCompactBarSkin(
                 applyBarStyle(active = true)
                 idleIcon.visibility = View.GONE
                 historyBtn.visibility = View.VISIBLE
+                pasteBtn.visibility = View.VISIBLE
                 centerCol.visibility = View.VISIBLE
                 workSpinner.visibility = View.GONE
                 workLabel.visibility = View.GONE
                 pauseBtn.visibility = View.VISIBLE
                 sendBtn.visibility = View.VISIBLE
-                abortBtn.visibility = View.VISIBLE
+                stopBtn.visibility = View.VISIBLE
+                abortBtn.visibility = View.GONE
 
                 if (state.paused) {
                     meterView.visibility = View.GONE
@@ -305,8 +311,10 @@ internal class HandyCompactBarSkin(
 
         when {
             hits(historyBtn) -> actions.openHistoryAndPasteMenu()
+            hits(pasteBtn) -> actions.pasteLast()
             hits(pauseBtn) -> actions.togglePause()
             hits(sendBtn) -> if (segmented) actions.flushSegment() else actions.stopRecording()
+            hits(stopBtn) -> actions.stopRecording()
             hits(abortBtn) -> actions.cancelRecording()
         }
         return true
@@ -323,9 +331,11 @@ internal class HandyCompactBarSkin(
         applyBarStyle(active = true)
         idleIcon.visibility = View.GONE
         historyBtn.visibility = View.GONE
+        pasteBtn.visibility = View.GONE
         centerCol.visibility = View.GONE
         pauseBtn.visibility = View.GONE
         sendBtn.visibility = View.GONE
+        stopBtn.visibility = View.GONE
         workSpinner.visibility = View.VISIBLE
         workLabel.visibility = View.VISIBLE
         workLabel.text = context.getString(labelRes)
@@ -336,11 +346,13 @@ internal class HandyCompactBarSkin(
 
     private fun showSingleCircleIcon(resId: Int, bgColor: Int) {
         historyBtn.visibility = View.GONE
+        pasteBtn.visibility = View.GONE
         centerCol.visibility = View.GONE
         workSpinner.visibility = View.GONE
         workLabel.visibility = View.GONE
         pauseBtn.visibility = View.GONE
         sendBtn.visibility = View.GONE
+        stopBtn.visibility = View.GONE
         abortBtn.visibility = View.GONE
         idleIcon.visibility = View.VISIBLE
         idleIcon.setImageResource(resId)

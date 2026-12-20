@@ -41,6 +41,7 @@ internal interface BubbleSkinHost {
 /** Callback surface for skins with inline controls ([BubbleSkin.ownsInlineControls] == true). */
 internal interface BubbleBarActions {
     fun openHistoryAndPasteMenu()
+    fun pasteLast()
     fun togglePause()
     fun flushSegment()
     fun stopRecording()
