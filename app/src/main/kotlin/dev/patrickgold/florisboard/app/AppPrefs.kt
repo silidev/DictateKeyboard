@@ -686,6 +686,10 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "dictate__floating_button_menu_transcribe_file",
             default = false,
         )
+        val floatingButtonMenuInsert = boolean(
+            key = "dictate__floating_button_menu_insert",
+            default = true,
+        )
         val floatingButtonMenuHistory = boolean(
             key = "dictate__floating_button_menu_history",
             default = true,

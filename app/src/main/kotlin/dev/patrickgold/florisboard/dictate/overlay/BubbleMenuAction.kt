@@ -38,6 +38,7 @@ enum class BubbleMenuAction(
      */
     LANGUAGE(R.string.dictate__languages_active_title, R.drawable.ic_dictate_language),
     TRANSCRIBE_FILE(R.string.dictate__import_menu, R.drawable.ic_dictate_audio_file),
+    INSERT(R.string.dictate__overlay_insert, R.drawable.ic_dictate_overlay_paste),
     HISTORY(R.string.dictate__history_title, R.drawable.ic_dictate_history),
     SETTINGS(R.string.dictate__floating_button_menu_settings_title, R.drawable.ic_dictate_tune);
 
@@ -45,6 +46,7 @@ enum class BubbleMenuAction(
     fun pref(prefs: FlorisPreferenceModel): PreferenceData<Boolean> = when (this) {
         LANGUAGE -> prefs.dictate.floatingButtonMenuLanguage
         TRANSCRIBE_FILE -> prefs.dictate.floatingButtonMenuTranscribeFile
+        INSERT -> prefs.dictate.floatingButtonMenuInsert
         HISTORY -> prefs.dictate.floatingButtonMenuHistory
         SETTINGS -> prefs.dictate.floatingButtonMenuSettings
     }

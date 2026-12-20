@@ -3336,8 +3336,16 @@ object DictateController {
      * and cuts at the moment of the tap.
      */
     private fun flushSegment(context: Context, splitterAlreadyReset: Boolean, cutAtSample: Long? = null) {
-        if (!segmentedActive || _state.value !is UiState.Recording) return
         val appContext = context.applicationContext
+        if (_state.value !is UiState.Recording) return
+        if (!segmentedActive) {
+            if (outputTarget == OutputTarget.RECOGNITION_SERVICE ||
+                livePromptArmed ||
+                isRealtimeActive(appContext) ||
+                transcriptionAccount().transcriptionViaChat
+            ) return
+            initSegmented(appContext)
+        }
         val generation = segmentGeneration
         // Manual cuts reset the analyzer at call time so audio queued after this point belongs to the next
         // turn. Automatic cuts already reset atomically inside LiveSpeechSplitter before invoking us.
@@ -4441,6 +4449,19 @@ object DictateController {
         claimKeyboardOutput()
         sink(context).commitText(text)
         clearError()
+    }
+
+    /**
+     * Re-inserts the last successful dictation from the floating overlay via the accessibility sink.
+     * Unlike [reinsertLastDictation], this does not bail out while a recording is in flight and never
+     * routes output through the IME input connection, so the overlay's Insert button and menu entry
+     * work even during recording or while another keyboard is active.
+     */
+    fun reinsertLastDictationFromOverlay(): Boolean {
+        if (!prefs.dictate.rememberLastDictation.get()) return false
+        val text = prefs.dictate.lastDictation.get()
+        if (text.isEmpty()) return false
+        return DictateAccessibilityService.injectText(text)
     }
 
     /**

@@ -49,14 +49,14 @@ internal class HandyCompactBarSkin(
     private val screenWidthPx: Int get() = context.resources.displayMetrics.widthPixels
 
     private val idleSize = host.sdp(48)
-    private val barHeight = host.sdp(50)
-    private val btnSize = host.sdp(32)
-    private val btnPad = host.sdp(7)
+    private val barHeight = host.sdp(60)
+    private val btnSize = host.sdp(48)
+    private val btnPad = host.sdp(10)
     private val btnGap = host.sdp(4)
-    private val horizontalPad = host.sdp(8)
+    private val horizontalPad = host.sdp(6)
 
     private val maxBarWidth: Int
-        get() = host.sdp(320).coerceAtMost((screenWidthPx - host.dp(24)).coerceAtLeast(idleSize * 3))
+        get() = host.sdp(360).coerceAtMost((screenWidthPx - host.dp(16)).coerceAtLeast(idleSize * 3))
     private val workingBarWidth: Int
         get() = host.sdp(216).coerceAtMost(maxBarWidth)
 
@@ -313,7 +313,7 @@ internal class HandyCompactBarSkin(
             hits(historyBtn) -> actions.openHistoryAndPasteMenu()
             hits(pasteBtn) -> actions.pasteLast()
             hits(pauseBtn) -> actions.togglePause()
-            hits(sendBtn) -> if (segmented) actions.flushSegment() else actions.stopRecording()
+            hits(sendBtn) -> actions.flushSegment()
             hits(stopBtn) -> actions.stopRecording()
             hits(abortBtn) -> actions.cancelRecording()
         }

@@ -1183,8 +1183,8 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
                     ),
                 )
             }
-            addRow(context.getString(R.string.dictate__overlay_paste_last), R.drawable.ic_dictate_overlay_undo, bold = true) {
-                DictateController.reinsertLastDictation(context)
+            addRow(context.getString(R.string.dictate__overlay_insert), R.drawable.ic_dictate_overlay_paste, bold = true) {
+                DictateController.reinsertLastDictationFromOverlay()
             }
             list.addView(menuDivider(), LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1266,30 +1266,64 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             return
         }
         val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        fun menuRow(label: String, iconRes: Int, tintColor: Int, bold: Boolean, onClick: () -> Unit) {
+            list.addView(
+                TextView(context).apply {
+                    text = label
+                    setTextColor(tintColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    if (bold) setTypeface(typeface, Typeface.BOLD)
+                    maxLines = 2
+                    val hz = dp(16)
+                    val vt = dp(12)
+                    setPadding(hz, vt, hz, vt)
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
+                    compoundDrawablePadding = dp(12)
+                    TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(tintColor))
+                    setOnClickListener {
+                        hidePromptMenu()
+                        onClick()
+                    }
+                },
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        val iconColor = color(R.color.dictate_overlay_icon)
         val discardColor = color(R.color.dictate_overlay_recording)
-        list.addView(
-            TextView(context).apply {
-                text = context.getString(R.string.dictate__overlay_discard_remaining)
-                setTextColor(discardColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                setTypeface(typeface, Typeface.BOLD)
-                maxLines = 2
-                val hz = dp(16)
-                val vt = dp(12)
-                setPadding(hz, vt, hz, vt)
-                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_dictate_overlay_close, 0, 0, 0)
-                compoundDrawablePadding = dp(12)
-                TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(discardColor))
-                setOnClickListener {
-                    hidePromptMenu()
-                    DictateController.cancelOrDiscardSegment(context)
-                }
-            },
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ),
-        )
+        menuRow(
+            context.getString(R.string.dictate__overlay_insert),
+            R.drawable.ic_dictate_overlay_paste,
+            iconColor,
+            bold = false,
+        ) {
+            DictateController.reinsertLastDictationFromOverlay()
+        }
+        menuRow(
+            context.getString(R.string.dictate__history_title),
+            R.drawable.ic_dictate_history,
+            iconColor,
+            bold = false,
+        ) {
+            showHistoryAndPasteMenu()
+        }
+        list.addView(menuDivider(), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(1).coerceAtLeast(1),
+        ).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(4)
+        })
+        menuRow(
+            context.getString(R.string.dictate__overlay_discard_remaining),
+            R.drawable.ic_dictate_overlay_close,
+            discardColor,
+            bold = true,
+        ) {
+            DictateController.cancelOrDiscardSegment(context)
+        }
         val card = FrameLayout(context).apply {
             background = roundedRect(color(R.color.dictate_overlay_menu_surface), dpf(16f))
             val p = dp(MENU_PADDING_DP)
@@ -1350,6 +1384,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     private fun runMenuAction(action: BubbleMenuAction) = when (action) {
         BubbleMenuAction.LANGUAGE -> Unit // its rows set the language themselves; see addPromptMenu
         BubbleMenuAction.TRANSCRIBE_FILE -> launchFromBubble(TranscribeShareActivity.pickIntent(context))
+        BubbleMenuAction.INSERT -> { DictateController.reinsertLastDictationFromOverlay() }
         BubbleMenuAction.HISTORY -> openSettingsScreen("settings/dictate/history")
         BubbleMenuAction.SETTINGS -> openSettingsScreen("settings/dictate")
     }
@@ -1450,7 +1485,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     private val barActions = object : BubbleBarActions {
         override fun openHistoryAndPasteMenu() = showHistoryAndPasteMenu()
         override fun pasteLast() {
-            DictateController.reinsertLastDictation(context)
+            DictateController.reinsertLastDictationFromOverlay()
         }
         override fun togglePause() {
             DictateController.togglePause()
