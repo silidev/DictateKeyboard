@@ -35,8 +35,8 @@ import dev.patrickgold.florisboard.dictate.DictateController
 /**
  * HandyASR-inspired single-row compact floating bar (`1-Zeilen-Kompakt`):
  * - Idle: compact circular mic button (same footprint as [PillSkin] at rest).
- * - Recording / Paused: flat rounded pill with History & Paste buttons, live horizontal dB meter
- *   with peak-hold (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Transcribe / Stop.
+ * - Recording / Paused: flat rounded pill with live horizontal dB meter with peak-hold
+ *   (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Transcribe / Stop.
  * - Transcribing / Rewording: compact working pill with spinner, status label, and red X Abort.
  */
 internal class HandyCompactBarSkin(
@@ -56,7 +56,7 @@ internal class HandyCompactBarSkin(
     private val horizontalPad = host.sdp(6)
 
     private val maxBarWidth: Int
-        get() = host.sdp(360).coerceAtMost((screenWidthPx - host.dp(16)).coerceAtLeast(idleSize * 3))
+        get() = host.sdp(216).coerceAtMost((screenWidthPx - host.dp(16)).coerceAtLeast(idleSize * 3))
     private val workingBarWidth: Int
         get() = host.sdp(216).coerceAtMost(maxBarWidth)
 
@@ -108,8 +108,6 @@ internal class HandyCompactBarSkin(
     }
 
     // Inline buttons
-    private val historyBtn = makeRoundButton(R.drawable.ic_dictate_history, primaryTextColor)
-    private val pasteBtn = makeRoundButton(R.drawable.ic_dictate_overlay_paste, primaryTextColor)
     private val pauseBtn = makeRoundButton(R.drawable.ic_dictate_overlay_pause, primaryTextColor)
     private val sendBtn = makeRoundButton(R.drawable.ic_dictate_overlay_transcribe, host.accentColor)
     private val stopBtn = makeRoundButton(R.drawable.ic_dictate_overlay_stop, primaryTextColor)
@@ -123,7 +121,7 @@ internal class HandyCompactBarSkin(
     private val pausedLabel = TextView(context).apply {
         text = context.getString(R.string.dictate__overlay_paused)
         setTextColor(pausedAmberColor)
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, host.sdpf(11f))
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, host.sdpf(9.5f))
         gravity = Gravity.CENTER
         isSingleLine = true
         visibility = View.GONE
@@ -178,8 +176,6 @@ internal class HandyCompactBarSkin(
         setPadding(host.sdp(12), 0, host.sdp(12), 0)
 
         addView(idleIcon, LinearLayout.LayoutParams(host.sdp(24), host.sdp(24)))
-        addView(historyBtn, btnLp(marginEnd = btnGap))
-        addView(pasteBtn, btnLp(marginEnd = btnGap))
         addView(centerCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginStart = host.sdp(4)
             marginEnd = host.sdp(6)
@@ -225,8 +221,6 @@ internal class HandyCompactBarSkin(
                 mode = Mode.RECORDING
                 applyBarStyle(active = true)
                 idleIcon.visibility = View.GONE
-                historyBtn.visibility = View.VISIBLE
-                pasteBtn.visibility = View.VISIBLE
                 centerCol.visibility = View.VISIBLE
                 workSpinner.visibility = View.GONE
                 workLabel.visibility = View.GONE
@@ -310,8 +304,6 @@ internal class HandyCompactBarSkin(
         }
 
         when {
-            hits(historyBtn) -> actions.openHistoryAndPasteMenu()
-            hits(pasteBtn) -> actions.pasteLast()
             hits(pauseBtn) -> actions.togglePause()
             hits(sendBtn) -> actions.flushSegment()
             hits(stopBtn) -> actions.stopRecording()
@@ -330,8 +322,6 @@ internal class HandyCompactBarSkin(
         stopPartialSpin()
         applyBarStyle(active = true)
         idleIcon.visibility = View.GONE
-        historyBtn.visibility = View.GONE
-        pasteBtn.visibility = View.GONE
         centerCol.visibility = View.GONE
         pauseBtn.visibility = View.GONE
         sendBtn.visibility = View.GONE
@@ -345,8 +335,6 @@ internal class HandyCompactBarSkin(
     }
 
     private fun showSingleCircleIcon(resId: Int, bgColor: Int) {
-        historyBtn.visibility = View.GONE
-        pasteBtn.visibility = View.GONE
         centerCol.visibility = View.GONE
         workSpinner.visibility = View.GONE
         workLabel.visibility = View.GONE
