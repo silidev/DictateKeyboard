@@ -37,6 +37,7 @@ import dev.patrickgold.florisboard.dictate.DictateController
  * - Idle: compact circular mic button (same footprint as [PillSkin] at rest).
  * - Recording / Paused: flat rounded pill with live horizontal dB meter with peak-hold
  *   (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Transcribe / Stop.
+ *   Tapping the meter/timer area stops the recording and presses Enter after insertion.
  * - Transcribing / Rewording: compact working pill with spinner, status label, and red X Abort.
  */
 internal class HandyCompactBarSkin(
@@ -295,21 +296,65 @@ internal class HandyCompactBarSkin(
         val rowW = barRow.width
         if (rowW <= 0 || shapeWidth <= 0) return true
         val mappedX = localX * (rowW.toFloat() / shapeWidth.toFloat())
+        val rowH = barRow.height.takeIf { it > 0 } ?: shapeHeight
         val slop = host.dp(4)
 
-        fun hits(v: View): Boolean {
-            if (v.visibility != View.VISIBLE) return false
-            return mappedX >= (v.left - slop) && mappedX <= (v.right + slop) &&
-                localY >= (v.top - slop) && localY <= (v.bottom + slop)
-        }
+        fun visibleBounds(v: View): RectBounds? =
+            if (v.visibility == View.VISIBLE) RectBounds(v.left, v.top, v.right, v.bottom) else null
 
-        when {
-            hits(pauseBtn) -> actions.togglePause()
-            hits(sendBtn) -> actions.flushSegment()
-            hits(stopBtn) -> actions.stopRecording()
-            hits(abortBtn) -> actions.cancelRecording()
+        when (
+            resolveTap(
+                mappedX = mappedX,
+                localY = localY,
+                slop = slop,
+                barHeight = rowH,
+                pauseBounds = visibleBounds(pauseBtn),
+                sendBounds = visibleBounds(sendBtn),
+                stopBounds = visibleBounds(stopBtn),
+                abortBounds = visibleBounds(abortBtn),
+                meterColBounds = visibleBounds(centerCol),
+            )
+        ) {
+            TapTarget.PAUSE -> actions.togglePause()
+            TapTarget.SEND -> actions.flushSegment()
+            TapTarget.STOP -> actions.stopRecording()
+            TapTarget.STOP_AND_ENTER -> actions.stopRecordingAndEnter()
+            TapTarget.ABORT -> actions.cancelRecording()
+            TapTarget.NONE -> Unit
         }
         return true
+    }
+
+    internal data class RectBounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+    internal enum class TapTarget { PAUSE, SEND, STOP, STOP_AND_ENTER, ABORT, NONE }
+
+    companion object {
+        internal fun resolveTap(
+            mappedX: Float,
+            localY: Float,
+            slop: Int,
+            barHeight: Int,
+            pauseBounds: RectBounds?,
+            sendBounds: RectBounds?,
+            stopBounds: RectBounds?,
+            abortBounds: RectBounds?,
+            meterColBounds: RectBounds?,
+        ): TapTarget {
+            fun hits(b: RectBounds?): Boolean =
+                b != null && mappedX >= (b.left - slop) && mappedX <= (b.right + slop) &&
+                    localY >= (b.top - slop) && localY <= (b.bottom + slop)
+
+            return when {
+                hits(pauseBounds) -> TapTarget.PAUSE
+                hits(sendBounds) -> TapTarget.SEND
+                hits(stopBounds) -> TapTarget.STOP
+                hits(abortBounds) -> TapTarget.ABORT
+                meterColBounds != null && mappedX >= 0f && mappedX <= (meterColBounds.right + slop) &&
+                    localY >= 0f && localY <= barHeight.toFloat() -> TapTarget.STOP_AND_ENTER
+                else -> TapTarget.NONE
+            }
+        }
     }
 
     override fun destroy() {

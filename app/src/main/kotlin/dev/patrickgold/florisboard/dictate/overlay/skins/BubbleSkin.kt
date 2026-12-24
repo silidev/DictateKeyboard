@@ -45,6 +45,7 @@ internal interface BubbleBarActions {
     fun togglePause()
     fun flushSegment()
     fun stopRecording()
+    fun stopRecordingAndEnter()
     fun cancelRecording()
 }
 

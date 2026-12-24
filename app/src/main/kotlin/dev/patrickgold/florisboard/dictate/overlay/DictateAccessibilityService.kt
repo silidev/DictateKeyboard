@@ -32,6 +32,9 @@ import android.os.PersistableBundle
 import android.provider.Settings
 import android.os.Bundle
 import android.util.Log
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -1244,28 +1247,68 @@ class DictateAccessibilityService : AccessibilityService() {
     private fun performEnterOnFocused(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return commitTextIntoFocused("\n")
         val node = dictationTarget()
+        val viaNodeOnly = node != null && isInsideImeWindow(node)
+        if (!viaNodeOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val method = inputMethod
+            val connection = method?.currentInputConnection
+            val action = resolveExplicitEditorAction(method?.currentInputEditorInfo?.imeOptions)
+            if (action != null) {
+                if (node != null &&
+                    node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                ) {
+                    return true
+                }
+                if (connection != null && runCatching {
+                        connection.performEditorAction(action)
+                        true
+                    }.getOrDefault(false)
+                ) {
+                    return true
+                }
+            } else if (connection != null) {
+                // Fields declaring no explicit enter action (multi-line editors, web chat textareas,
+                // terminals) may report ACTION_IME_ENTER as handled while doing nothing; send a real
+                // Enter key press matching AbstractEditorInstance.sendDownUpKeyEvent.
+                val sentKey = runCatching {
+                    val eventTime = SystemClock.uptimeMillis()
+                    val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+                    connection.sendKeyEvent(
+                        KeyEvent(
+                            eventTime,
+                            eventTime,
+                            KeyEvent.ACTION_DOWN,
+                            KeyEvent.KEYCODE_ENTER,
+                            0,
+                            0,
+                            KeyCharacterMap.VIRTUAL_KEYBOARD,
+                            0,
+                            flags,
+                            InputDevice.SOURCE_KEYBOARD,
+                        ),
+                    )
+                    connection.sendKeyEvent(
+                        KeyEvent(
+                            eventTime,
+                            SystemClock.uptimeMillis(),
+                            KeyEvent.ACTION_UP,
+                            KeyEvent.KEYCODE_ENTER,
+                            0,
+                            0,
+                            KeyCharacterMap.VIRTUAL_KEYBOARD,
+                            0,
+                            flags,
+                            InputDevice.SOURCE_KEYBOARD,
+                        ),
+                    )
+                    true
+                }.getOrDefault(false)
+                if (sentKey) return true
+            }
+        }
         if (node != null &&
             node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         ) {
             return true
-        }
-        // Second try through the input connection we already hold — the same call the keyboard path
-        // makes (EditorInstance.performEnterAction). Some fields accept the editor action while
-        // refusing the node action. The action is the one the field itself declares in its imeOptions
-        // (Send in a chat box, Search in a search bar, …); a field declaring none gets nothing, since
-        // guessing one would send a message the writer had not finished.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val method = inputMethod
-            val connection = method?.currentInputConnection
-            val action = method?.currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
-            if (connection != null && action != null &&
-                action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED
-            ) {
-                return runCatching {
-                    connection.performEditorAction(action)
-                    true
-                }.getOrDefault(false)
-            }
         }
         flogDebug { "auto-enter refused by the focused field" }
         return false
@@ -1343,6 +1386,20 @@ class DictateAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        /**
+         * The explicit IME editor action declared by [imeOptions] (Send, Search, Go, Done, …), or null
+         * when the field asks for no enter action ([EditorInfo.IME_FLAG_NO_ENTER_ACTION],
+         * [EditorInfo.IME_ACTION_NONE], or [EditorInfo.IME_ACTION_UNSPECIFIED]).
+         */
+        internal fun resolveExplicitEditorAction(imeOptions: Int?): Int? {
+            if (imeOptions == null) return null
+            if ((imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return null
+            val action = imeOptions and EditorInfo.IME_MASK_ACTION
+            return action.takeIf {
+                it != EditorInfo.IME_ACTION_NONE && it != EditorInfo.IME_ACTION_UNSPECIFIED
+            }
+        }
+
         private const val NOTIF_ID = 0xD1C7
         private const val NOTIF_CHANNEL = "dictate_overlay_recording"
         private const val CLIPBOARD_CLEAR_DELAY_MS = 400L

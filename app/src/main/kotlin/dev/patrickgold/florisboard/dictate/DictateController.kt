@@ -415,6 +415,7 @@ object DictateController {
     private val segmentMutex = Mutex()        // orders index assignment + rotate + the commit drain
     private var segmentInFlightCount = 0      // segments cut but not yet committed
     private var segmentStopped = false        // stop requested; finish once the queue drains
+    private var segmentSendEnter = false      // press Enter after the final commit (meter tap)
     // Moves on whenever a session ends or gives up on its pending segments. A segment job carries the
     // value it was cut under, and a result from another one is dropped: it belongs to a dictation that is
     // over, and the maps and the field it would write into now belong to the next one (#172).
@@ -988,6 +989,17 @@ object DictateController {
                 outputTarget = target
                 startRecording(context)
             }
+        }
+    }
+
+    /**
+     * Stops an active recording and transcribes it like [onMicClick], then presses Enter once the
+     * finished text has landed in the target field (regardless of [prefs.dictate.autoEnter]).
+     */
+    fun stopRecordingAndEnter(context: Context) {
+        if (discardingBar) return
+        if (_state.value is UiState.Recording) {
+            stopAndTranscribe(context, sendEnter = true)
         }
     }
 
@@ -1904,16 +1916,20 @@ object DictateController {
         )
     }
 
-    private fun stopAndTranscribe(context: Context, forceLocal: Boolean = false) {
+    private fun stopAndTranscribe(
+        context: Context,
+        forceLocal: Boolean = false,
+        sendEnter: Boolean = false,
+    ) {
         setPushToTalk(phase = PushToTalkPhase.NONE)
         // Long-form segmented (#170): finish the segment queue instead of uploading one big file.
         if (segmentedActive) {
-            stopSegmentedAndFinalize(context)
+            stopSegmentedAndFinalize(context, sendEnter = sendEnter)
             return
         }
         // Real-time recording (#128): finalize the stream instead of uploading the whole file.
         if (realtimeSession != null) {
-            stopRealtimeAndFinalize(context)
+            stopRealtimeAndFinalize(context, sendEnter = sendEnter)
             return
         }
         val latencyTrace = BatchLatencyTrace()
@@ -1938,7 +1954,10 @@ object DictateController {
             // transcribing the carried-over segment alone rather than losing it.
             if (carry != null && carry.exists() && carry.length() > 0L) {
                 scope.launch { clearInterruptedAudioPref() }
-                transcribe(context, carry, carryOverSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace)
+                transcribe(
+                    context, carry, carryOverSeconds,
+                    forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = sendEnter,
+                )
             } else {
                 carry?.delete()
                 _state.value = UiState.Error(context.getString(R.string.dictate__error_no_audio))
@@ -1947,7 +1966,10 @@ object DictateController {
             return
         }
         if (carry == null) {
-            transcribe(context, audioFile, recordedSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace)
+            transcribe(
+                context, audioFile, recordedSeconds,
+                forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = sendEnter,
+            )
             return
         }
         // Continuation: stitch the carried-over segment and the new one into a single audio so the whole
@@ -1958,11 +1980,17 @@ object DictateController {
         carry.delete()
         if (ok && merged.exists() && merged.length() > 0L) {
             audioFile.delete()
-            transcribe(context, merged, recordedSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace)
+            transcribe(
+                context, merged, recordedSeconds,
+                forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = sendEnter,
+            )
         } else {
             // Merge failed (rare): transcribe at least the newly recorded segment.
             merged.delete()
-            transcribe(context, audioFile, recordedSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace)
+            transcribe(
+                context, audioFile, recordedSeconds,
+                forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = sendEnter,
+            )
         }
     }
 
@@ -2049,6 +2077,7 @@ object DictateController {
         // (#455). It runs exactly as if it were the active provider, with its own model, key and formats,
         // and is never handed on again.
         fallbackAccount: ProviderAccount? = null,
+        sendEnter: Boolean = false,
     ) {
         logLatency(latencyTrace, "transcribeEntered")
         val account = fallbackAccount ?: if (forceLocal) localTranscriptionAccount() else transcriptionAccount()
@@ -2438,6 +2467,7 @@ object DictateController {
                     capture = capture,
                     latencyTrace = latencyTrace,
                     handedOver = handedOver,
+                    sendEnter = sendEnter,
                 )
                 logLatency(latencyTrace, "finalizeCompleted", finalizeStartedNanos)
                 outcome = "success"
@@ -2468,6 +2498,7 @@ object DictateController {
                     isReplay = isReplay, source = source, replayHistoryId = replayHistoryId,
                     adoptHistoryId = pendingHistoryId, latencyTrace = latencyTrace, handedOver = handedOver,
                     fallbackAccount = h.account,
+                    sendEnter = sendEnter,
                 )
             } catch (e: DictateApiException) {
                 outcome = "apiError"
@@ -2577,6 +2608,7 @@ object DictateController {
         // Where a dictation that landed ends instead of Idle: a long-form one with a gap says so. Set in the
         // same breath as the end, never after an Idle, which the floating button reads as a finished success.
         endNotice: UiState.Error? = null,
+        sendEnter: Boolean = false,
     ) {
         swallowedRewording = null // this dictation's own slate (issue #284)
         // The spoken command word (#139): a transcript that opens with the user's trigger is an
@@ -2724,7 +2756,9 @@ object DictateController {
             if (!edited) inField = lead + written + trail
             // Not after an edit at the last moment: the user is in the middle of the text, and auto-enter
             // would send it.
-            if (prefs.dictate.autoEnter.get() && outputText.isNotEmpty() && !edited) outSink.performEnter()
+            if ((sendEnter || prefs.dictate.autoEnter.get()) && outputText.isNotEmpty() && !edited) {
+                performEnterOnSink(outSink)
+            }
         } else {
             // Safety net (#214): for the floating button, optionally copy every dictation to the system
             // clipboard so nothing is lost if the accessibility insert is silently swallowed (the known
@@ -2743,7 +2777,7 @@ object DictateController {
                 trail = seam.trail(casedOutput)
             }
             continues = seam.continues
-            val committed = commitOutput(appContext, lead + casedOutput + trail)
+            val committed = commitOutput(appContext, lead + casedOutput + trail, sendEnter = sendEnter)
             if (committed) latencyTrace?.let { logLatency(it, "outputCommitted") }
             if (committed) inField = lead + casedOutput + trail
             // Floating button (#156): the accessibility insert can be silently swallowed by some app fields
@@ -3135,7 +3169,7 @@ object DictateController {
      * shared [finalizeAndCommit]. Keeps the recorded WAV so any stream failure (or an empty transcript)
      * falls back to a normal batch [transcribe] of the audio — the user never loses their dictation.
      */
-    private fun stopRealtimeAndFinalize(context: Context) {
+    private fun stopRealtimeAndFinalize(context: Context, sendEnter: Boolean = false) {
         val session = realtimeSession
         realtimeSession = null
         realtimeContext = null
@@ -3203,7 +3237,10 @@ object DictateController {
                     realtimeTranscript.setLength(0)
                     if (wavFile != null && wavFile.exists() && wavFile.length() > 0L) {
                         livePromptArmed = live
-                        transcribe(context, wavFile, recordedSeconds, gate = false, handedOver = handedOver)
+                        transcribe(
+                            context, wavFile, recordedSeconds,
+                            gate = false, handedOver = handedOver, sendEnter = sendEnter,
+                        )
                     } else {
                         _state.value = UiState.Error(appContext.getString(R.string.dictate__error_no_audio))
                     }
@@ -3226,6 +3263,7 @@ object DictateController {
                 finalizeAndCommit(
                     appContext, transcript, recordedSeconds, live, alreadyFormatted = false,
                     finalizeViaComposing = true, capture = rtCapture, handedOver = realtimeHandedOver,
+                    sendEnter = sendEnter,
                 )
                 wavFile?.delete()
             } catch (c: CancellationException) {
@@ -3236,7 +3274,10 @@ object DictateController {
                 realtimeTranscript.setLength(0)
                 if (wavFile != null && wavFile.exists() && wavFile.length() > 0L) {
                     livePromptArmed = live
-                    transcribe(context, wavFile, recordedSeconds, gate = false, handedOver = handedOver)
+                    transcribe(
+                        context, wavFile, recordedSeconds,
+                        gate = false, handedOver = handedOver, sendEnter = sendEnter,
+                    )
                 } else {
                     _state.value = UiState.Error(appContext.getString(R.string.dictate__error_unknown))
                 }
@@ -3270,6 +3311,7 @@ object DictateController {
         segmentAudioFiles.clear()
         segmentInFlightCount = 0
         segmentStopped = false
+        segmentSendEnter = false
         segmentRecordedSeconds = 0L
         _segmentFlushCount.value = 0
         // Keep + merge the segment audio of a complete dictation only when the history would store it.
@@ -3301,6 +3343,7 @@ object DictateController {
         segmentAudioFiles.clear() // files themselves are deleted by finalize/cancel, not here
         segmentInFlightCount = 0
         segmentStopped = false
+        segmentSendEnter = false
         segmentFallbackEngine = null
         segmentAnsweredAsConfigured = false
         segmentIncomplete = false
@@ -3396,7 +3439,11 @@ object DictateController {
      * so the session still finalizes + saves to history with everything captured up to the last cut, but
      * the current unfinished utterance is dropped.
      */
-    private fun stopSegmentedAndFinalize(context: Context, discardFinal: Boolean = false) {
+    private fun stopSegmentedAndFinalize(
+        context: Context,
+        discardFinal: Boolean = false,
+        sendEnter: Boolean = false,
+    ) {
         val appContext = context.applicationContext
         _livePromptActive.value = false
         unregisterScreenOffReceiver()
@@ -3418,6 +3465,7 @@ object DictateController {
                     segmentAudioFiles[i] = w
                 }
                 segmentStopped = true
+                segmentSendEnter = sendEnter && !discardFinal
                 segmentInFlightCount++
                 _segmentsInFlight.value = segmentInFlightCount
                 i to w
@@ -3458,6 +3506,7 @@ object DictateController {
                 segmentInFlightCount = 0
                 _segmentsInFlight.value = 0
                 segmentStopped = true
+                segmentSendEnter = false
             }
             finalizeSegmentedEnd(appContext)
         }
@@ -3555,6 +3604,7 @@ object DictateController {
         val audioFiles = segmentAudioFiles.toSortedMap().values.filter { it.exists() && it.length() > 0L }
         val fallbackEngine = segmentFallbackEngine
         val partlyAsConfigured = segmentAnsweredAsConfigured
+        val sendEnter = segmentSendEnter
         resetSegmentedState()
         // A gap keeps the whole recording, retention or not: the text that came through is in the field, and
         // the recording is the only way to the part that did not. A name of its own, because the resend chip
@@ -3607,6 +3657,7 @@ object DictateController {
             appContext, assembled, recordedSeconds, live = false,
             alreadyFormatted = false, finalizeViaComposing = true, capture = capture, handedOver = handedOver,
             endNotice = endNotice,
+            sendEnter = sendEnter,
         )
         mergedWav?.delete() // history already copied it during finalize
     }
@@ -3811,7 +3862,11 @@ object DictateController {
      * an optional auto-enter (10.1). Runs on the caller's (Main) coroutine, so the typewriter delay
      * suspends rather than blocks.
      */
-    private suspend fun commitOutput(context: Context, text: String): Boolean {
+    private suspend fun commitOutput(
+        context: Context,
+        text: String,
+        sendEnter: Boolean = false,
+    ): Boolean {
         // Empty result (e.g. silence): nothing to insert — a no-op is a success, not a failed write.
         if (text.isEmpty()) return true
         val sink = sink(context)
@@ -3833,8 +3888,8 @@ object DictateController {
         }
         // No auto-enter on an empty result (e.g. silence): don't fire a stray newline into the field (#124),
         // and none when nothing landed either (#278) — an Enter on a swallowed insert sends an empty message.
-        if (committed && prefs.dictate.autoEnter.get()) {
-            sink.performEnter()
+        if (committed && (sendEnter || prefs.dictate.autoEnter.get())) {
+            performEnterOnSink(sink)
         }
         return committed
     }
@@ -3985,6 +4040,14 @@ object DictateController {
         } else {
             sink.commitText(text, verify)
         }
+
+    private suspend fun performEnterOnSink(sink: DictationSink) {
+        if (outputTarget == OutputTarget.OVERLAY) {
+            withContext(Dispatchers.IO) { sink.performEnter() }
+        } else {
+            sink.performEnter()
+        }
+    }
 
     /**
      * Whether a character-by-character commit counts as having landed. **The first write decides.**
