@@ -598,6 +598,17 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "dictate__floating_button_meter_enter_action",
             default = DictateFloatingButtonMeterEnterAction.CTRL_ENTER,
         )
+        // Press Volume Down during an active recording to transcribe the current segment without
+        // changing system/media volume.
+        val floatingButtonVolumeDownFlushSegment = boolean(
+            key = "dictate__floating_button_volume_down_flush_segment",
+            default = true,
+        )
+        // Light back-and-forth wrist flick during an active recording to transcribe the current segment.
+        val floatingButtonShakeFlushSegment = boolean(
+            key = "dictate__floating_button_shake_flush_segment",
+            default = true,
+        )
         // Overall size of the floating button (scales the skin dimensions).
         val floatingButtonSize = enum(
             key = "dictate__floating_button_size",

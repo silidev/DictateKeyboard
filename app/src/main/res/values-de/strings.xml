@@ -1246,6 +1246,12 @@
     <string name="dictate__floating_button_meter_enter_action_ctrl_enter">Strg + Enter</string>
     <string name="dictate__floating_button_meter_enter_action_shift_enter">Shift + Enter</string>
     <string name="dictate__floating_button_meter_enter_action_alt_enter">Alt + Enter</string>
+    <string name="dictate__floating_button_volume_down_flush_title">Leiser-Taste für Zwischentranskription</string>
+    <string name="dictate__floating_button_volume_down_flush_summary">Während der Aufnahme Leiser drücken, um zwischendurch zu transkribieren (ohne Lautstärkeänderung)</string>
+    <string name="dictate__floating_button_shake_flush_title">Schütteln (Zuck) für Zwischentranskription</string>
+    <string name="dictate__floating_button_shake_flush_summary">Handy während der Aufnahme leicht hin und her zucken, um zwischendurch zu transkribieren</string>
+    <string name="dictate__overlay_auto_split_on">Auto-Split: Ein</string>
+    <string name="dictate__overlay_auto_split_off">Auto-Split: Aus</string>
     <string name="dictate__overlay_insert">Einfügen</string>
     <string name="dictate__overlay_paste_last">Letztes einfügen</string>
     <string name="dictate__overlay_paused">Pausiert</string>

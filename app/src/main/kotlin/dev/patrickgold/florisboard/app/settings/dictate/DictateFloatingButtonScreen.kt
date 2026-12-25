@@ -22,6 +22,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.filled.SmartButton
 import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.Adjust
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoSizeSelectSmall
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -292,6 +294,24 @@ fun DictateFloatingButtonScreen() = FlorisScreen {
                         stringRes(R.string.dictate__floating_button_meter_enter_action_alt_enter),
                     )
                 },
+            )
+
+            SwitchPreference(
+                prefs.dictate.floatingButtonVolumeDownFlushSegment,
+                icon = Icons.AutoMirrored.Filled.VolumeDown,
+                modifier = Modifier.settingsSearchAnchor("dictate__floating_button_volume_down_flush_title"),
+                title = stringRes(R.string.dictate__floating_button_volume_down_flush_title),
+                summaryOn = stringRes(R.string.dictate__floating_button_volume_down_flush_summary),
+                summaryOff = stringRes(R.string.dictate__floating_button_volume_down_flush_summary),
+            )
+
+            SwitchPreference(
+                prefs.dictate.floatingButtonShakeFlushSegment,
+                icon = Icons.Default.Vibration,
+                modifier = Modifier.settingsSearchAnchor("dictate__floating_button_shake_flush_title"),
+                title = stringRes(R.string.dictate__floating_button_shake_flush_title),
+                summaryOn = stringRes(R.string.dictate__floating_button_shake_flush_summary),
+                summaryOff = stringRes(R.string.dictate__floating_button_shake_flush_summary),
             )
 
             ListPreference(

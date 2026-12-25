@@ -423,7 +423,7 @@ object DictateController {
     // over, and the maps and the field it would write into now belong to the next one (#172).
     private var segmentGeneration = 0
     private var segmentRecordedSeconds = 0L
-    private var segmentVad: LiveSpeechSplitter? = null  // live VAD auto-split, when enabled (Phase 2)
+    @Volatile private var segmentVad: LiveSpeechSplitter? = null  // live VAD auto-split, when enabled (Phase 2)
     private val segmentAudioFiles = HashMap<Int, File>()  // every segment's WAV (index -> file) until the end
     private var segmentKeepAudio = false                  // whether a complete dictation keeps its audio (retention on)
     // A segment that never came back with text, or one a stop gave up on: the text has a gap, so the end keeps
@@ -1763,14 +1763,13 @@ object DictateController {
                     ) { cutAt -> flushSegment(appContext, splitterAlreadyReset = true, cutAtSample = cutAt) }
                         .also { it.start() }
                 } else null
-                // The mic PCM tap: the realtime session (batch mode), the VAD splitter (auto-split), or none.
+                // The mic PCM tap: the realtime session (batch mode), or dynamically the VAD splitter (segmented).
                 val pcmSink: ((ByteArray, Int) -> Unit)? = when {
                     // Off the main thread: opening the stream builds an HTTP client and a WebSocket, and
                     // doing that inline stalled the UI thread long enough for Android to cancel the
                     // in-flight touch — which killed push-to-talk ~90 ms into a hold (#235).
                     !segmented -> withContext(Dispatchers.IO) { openRealtimeSession(appContext) }
-                    segmentVad != null -> { val v = segmentVad!!; { pcm, len -> v.feed(pcm, len) } }
-                    else -> null
+                    else -> { pcm, len -> segmentVad?.feed(pcm, len) }
                 }
                 routeSwaps = 0
                 // Nothing should be left here by now. If anything ever is, it is a microphone that nobody
@@ -3404,6 +3403,37 @@ object DictateController {
      */
     fun flushSegment(context: Context) {
         flushSegment(context, splitterAlreadyReset = false)
+    }
+
+    /**
+     * Toggles [DictateLongformMode] between [DictateLongformMode.AUTO] and [DictateLongformMode.MANUAL]
+     * and starts or stops the live VAD splitter immediately when a segmented recording is running.
+     */
+    fun toggleAutoSplit(context: Context) {
+        val appContext = context.applicationContext
+        val current = prefs.dictate.longformMode.get()
+        val newMode = if (current == DictateLongformMode.AUTO) {
+            DictateLongformMode.MANUAL
+        } else {
+            DictateLongformMode.AUTO
+        }
+        scope.launch {
+            prefs.dictate.longformMode.set(newMode)
+        }
+        if (segmentedActive && _state.value is UiState.Recording) {
+            segmentVad?.release()
+            segmentVad = if (newMode == DictateLongformMode.AUTO) {
+                LiveSpeechSplitter(
+                    appContext,
+                    prefs.dictate.longformAutoSplitSeconds.get() * 1000,
+                    useSmartTurn = prefs.dictate.smartTurnEnabled.get() &&
+                        SmartTurnModel.isModelAvailable(appContext),
+                ) { cutAt -> flushSegment(appContext, splitterAlreadyReset = true, cutAtSample = cutAt) }
+                    .also { it.start() }
+            } else {
+                null
+            }
+        }
     }
 
     /**

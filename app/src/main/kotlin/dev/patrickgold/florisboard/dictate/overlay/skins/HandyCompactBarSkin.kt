@@ -54,12 +54,14 @@ internal class HandyCompactBarSkin(
     private val idleSize = host.sdp(48)
     private val barHeight = host.sdp(60)
     private val btnSize = host.sdp(48)
+    private val sendBtnWidth = host.sdp(68)
+    private val sendBtnHeight = host.sdp(52)
     private val btnPad = host.sdp(10)
     private val btnGap = host.sdp(4)
     private val horizontalPad = host.sdp(6)
 
     private val maxBarWidth: Int
-        get() = host.sdp(216).coerceAtMost((screenWidthPx - host.dp(16)).coerceAtLeast(idleSize * 3))
+        get() = host.sdp(240).coerceAtMost((screenWidthPx - host.dp(16)).coerceAtLeast(idleSize * 3))
     private val workingBarWidth: Int
         get() = host.sdp(216).coerceAtMost(maxBarWidth)
 
@@ -113,7 +115,36 @@ internal class HandyCompactBarSkin(
 
     // Inline buttons
     private val pauseBtn = makeRoundButton(R.drawable.ic_dictate_overlay_pause, primaryTextColor)
-    private val sendBtn = makeRoundButton(R.drawable.ic_dictate_overlay_transcribe, host.accentColor)
+    private val sendBtn = ImageView(context).apply {
+        setImageResource(R.drawable.ic_dictate_overlay_transcribe)
+        imageTintList = ColorStateList.valueOf(host.accentColor)
+    }
+    private val autoSplitBadge = TextView(context).apply {
+        text = "A"
+        setTextColor(host.contrastForeground(host.accentColor))
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, host.sdpf(8.5f))
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(host.accentColor)
+        }
+        visibility = View.GONE
+    }
+    private val sendBtnContainer = FrameLayout(context).apply {
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = sendBtnHeight / 2f
+            setColor(ColorUtils.setAlphaComponent(host.accentColor, if (isDarkTheme) 36 else 28))
+            setStroke(host.dp(1).coerceAtLeast(1), ColorUtils.setAlphaComponent(host.accentColor, 140))
+        }
+        addView(sendBtn, FrameLayout.LayoutParams(host.sdp(24), host.sdp(24), Gravity.CENTER))
+        addView(autoSplitBadge, FrameLayout.LayoutParams(host.sdp(14), host.sdp(14), Gravity.TOP or Gravity.END).apply {
+            topMargin = host.sdp(2)
+            marginEnd = host.sdp(2)
+        })
+    }
     private val stopBtn = makeRoundButton(R.drawable.ic_dictate_overlay_stop, primaryTextColor)
     private val enterBtn = makeRoundButton(R.drawable.ic_dictate_overlay_enter, primaryTextColor)
     private val abortBtn = makeRoundButton(
@@ -194,7 +225,9 @@ internal class HandyCompactBarSkin(
             marginEnd = host.sdp(4)
         })
         addView(pauseBtn, btnLp(marginEnd = btnGap))
-        addView(sendBtn, btnLp(marginEnd = btnGap))
+        addView(sendBtnContainer, LinearLayout.LayoutParams(sendBtnWidth, sendBtnHeight).apply {
+            marginEnd = btnGap
+        })
         addView(stopBtn, btnLp(marginEnd = 0))
         addView(enterBtn, btnLp(marginEnd = btnGap))
         addView(abortBtn, btnLp(marginEnd = 0))
@@ -232,7 +265,7 @@ internal class HandyCompactBarSkin(
                 workSpinner.visibility = View.GONE
                 workLabel.visibility = View.GONE
                 pauseBtn.visibility = View.VISIBLE
-                sendBtn.visibility = View.VISIBLE
+                sendBtnContainer.visibility = View.VISIBLE
                 stopBtn.visibility = View.VISIBLE
                 enterBtn.visibility = View.GONE
                 abortBtn.visibility = View.GONE
@@ -303,6 +336,10 @@ internal class HandyCompactBarSkin(
         updateEnterButtonStyle()
     }
 
+    override fun onAutoSplitChanged(enabled: Boolean) {
+        autoSplitBadge.visibility = if (enabled) View.VISIBLE else View.GONE
+    }
+
     override fun onTapAt(localX: Float, localY: Float): Boolean {
         if (mode == Mode.IDLE || mode == Mode.FLASH) return false
         val rowW = barRow.width
@@ -321,7 +358,7 @@ internal class HandyCompactBarSkin(
                 slop = slop,
                 barHeight = rowH,
                 pauseBounds = visibleBounds(pauseBtn),
-                sendBounds = visibleBounds(sendBtn),
+                sendBounds = visibleBounds(sendBtnContainer),
                 stopBounds = visibleBounds(stopBtn),
                 enterBounds = visibleBounds(enterBtn),
                 abortBounds = visibleBounds(abortBtn),
@@ -385,7 +422,7 @@ internal class HandyCompactBarSkin(
         idleIcon.visibility = View.GONE
         centerCol.visibility = View.GONE
         pauseBtn.visibility = View.GONE
-        sendBtn.visibility = View.GONE
+        sendBtnContainer.visibility = View.GONE
         stopBtn.visibility = View.GONE
         workSpinner.visibility = View.VISIBLE
         workLabel.visibility = View.VISIBLE
@@ -402,7 +439,7 @@ internal class HandyCompactBarSkin(
         workSpinner.visibility = View.GONE
         workLabel.visibility = View.GONE
         pauseBtn.visibility = View.GONE
-        sendBtn.visibility = View.GONE
+        sendBtnContainer.visibility = View.GONE
         stopBtn.visibility = View.GONE
         enterBtn.visibility = View.GONE
         abortBtn.visibility = View.GONE

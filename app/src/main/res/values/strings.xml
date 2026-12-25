@@ -1988,6 +1988,12 @@
     <string name="dictate__floating_button_meter_enter_action_ctrl_enter" comment="Enter shortcut option">Ctrl + Enter</string>
     <string name="dictate__floating_button_meter_enter_action_shift_enter" comment="Enter shortcut option">Shift + Enter</string>
     <string name="dictate__floating_button_meter_enter_action_alt_enter" comment="Enter shortcut option">Alt + Enter</string>
+    <string name="dictate__floating_button_volume_down_flush_title" comment="Setting title: trigger intermediate transcription with Volume Down">Volume Down to transcribe segment</string>
+    <string name="dictate__floating_button_volume_down_flush_summary" comment="Setting summary: trigger intermediate transcription with Volume Down">Press Volume Down while recording to transcribe the current segment without changing volume</string>
+    <string name="dictate__floating_button_shake_flush_title" comment="Setting title: trigger intermediate transcription with light shake">Shake (flick) to transcribe segment</string>
+    <string name="dictate__floating_button_shake_flush_summary" comment="Setting summary: trigger intermediate transcription with light shake">Give the phone a light back-and-forth flick while recording to transcribe the current segment</string>
+    <string name="dictate__overlay_auto_split_on" comment="Overlay menu toggle label when Auto-Split is enabled">Auto-Split: On</string>
+    <string name="dictate__overlay_auto_split_off" comment="Overlay menu toggle label when Auto-Split is disabled">Auto-Split: Off</string>
     <string name="dictate__overlay_insert" comment="Overlay menu item to re-insert the last dictation">Insert</string>
     <string name="dictate__overlay_paste_last" comment="Overlay menu item to re-insert the last dictation">Paste last</string>
     <string name="dictate__overlay_paused" comment="Compact overlay status label when recording is paused">Paused</string>

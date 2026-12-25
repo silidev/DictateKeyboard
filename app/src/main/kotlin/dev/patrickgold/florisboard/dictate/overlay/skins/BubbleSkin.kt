@@ -72,6 +72,9 @@ internal interface BubbleSkin {
 
     /** Notifies the skin when pending Enter-after-transcription state changes. */
     fun onPendingSendEnterChanged(pending: Boolean) {}
+
+    /** Notifies the skin when Auto-Split (DictateLongformMode.AUTO) is enabled or disabled. */
+    fun onAutoSplitChanged(enabled: Boolean) {}
     /**
      * The visuals. Laid out in the untouchable canvas window, which is never resized while it is on
      * screen, so a design that changes shape has to do so *inside* its root.

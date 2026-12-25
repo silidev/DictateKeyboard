@@ -178,6 +178,23 @@ class DictateAccessibilityService : AccessibilityService() {
         // No ongoing feedback to interrupt.
     }
 
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
+            prefs.dictate.floatingButtonVolumeDownFlushSegment.get() &&
+            DictateController.segmentedRecording.value
+        ) {
+            val state = DictateController.state.value
+            if (state is DictateController.UiState.Recording && !state.paused) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    bubble?.vibrateTapIfEnabled()
+                    DictateController.flushSegment(this)
+                }
+                return true
+            }
+        }
+        return super.onKeyEvent(event)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         when (event?.eventType) {
             // Note: TYPE_WINDOW_CONTENT_CHANGED is intentionally absent (and not subscribed in the

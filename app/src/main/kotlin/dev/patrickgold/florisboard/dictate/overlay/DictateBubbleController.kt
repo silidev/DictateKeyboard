@@ -53,6 +53,7 @@ import dev.patrickgold.florisboard.app.FlorisAppActivity
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.dictate.DictateController
 import dev.patrickgold.florisboard.dictate.DictateLanguages
+import dev.patrickgold.florisboard.dictate.DictateLongformMode
 import dev.patrickgold.florisboard.dictate.DictateScreenAwake
 import dev.patrickgold.florisboard.dictate.importer.TranscribeShareActivity
 import dev.patrickgold.florisboard.dictate.recognition.RecognitionBridge
@@ -270,6 +271,18 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         val allowedInApp: Boolean,
     )
 
+    private val shakeDetector = ShakeFlushDetector(context) {
+        val state = DictateController.state.value
+        if (state is DictateController.UiState.Recording &&
+            !state.paused &&
+            DictateController.segmentedRecording.value &&
+            prefs.dictate.floatingButtonShakeFlushSegment.get()
+        ) {
+            vibrateTapIfEnabled()
+            DictateController.flushSegment(context)
+        }
+    }
+
     /** Starts observing the feature toggle + focus + design + dictation state to drive the bubble. */
     fun start() {
         scope.launch {
@@ -295,6 +308,22 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         scope.launch {
             DictateController.pendingSendEnter.collect { pending ->
                 skin?.onPendingSendEnterChanged(pending)
+            }
+        }
+        scope.launch {
+            prefs.dictate.longformMode.asFlow().collect { mode ->
+                skin?.onAutoSplitChanged(mode == DictateLongformMode.AUTO)
+            }
+        }
+        scope.launch {
+            combine(
+                DictateController.state,
+                DictateController.segmentedRecording,
+                prefs.dictate.floatingButtonShakeFlushSegment.asFlow(),
+            ) { state, segmented, shakeEnabled ->
+                shakeEnabled && segmented && state is DictateController.UiState.Recording && !state.paused
+            }.collect { active ->
+                if (active) shakeDetector.start() else shakeDetector.stop()
             }
         }
         scope.launch {
@@ -416,6 +445,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     /** Tears everything down: stops observing, removes the window and drops the foreground state. */
     fun destroy() {
         scope.cancel()
+        shakeDetector.stop()
         stopTicker()
         cancelDim()
         snapAnim?.cancel()
@@ -1018,6 +1048,22 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             topMargin = m
             bottomMargin = m
         })
+        val autoOn = prefs.dictate.longformMode.get() == DictateLongformMode.AUTO
+        list.addView(
+            menuItem(
+                context.getString(
+                    if (autoOn) R.string.dictate__overlay_auto_split_on else R.string.dictate__overlay_auto_split_off,
+                ),
+                if (autoOn) R.drawable.ic_dictate_overlay_check else R.drawable.ic_dictate_overlay_transcribe,
+                bold = autoOn,
+            ) {
+                hidePromptMenu()
+                vibrateTapIfEnabled()
+                DictateController.toggleAutoSplit(context)
+            },
+            rowParams(),
+        )
+        if (actions.isEmpty()) divider()
         actions.forEach { action ->
             if (action == BubbleMenuAction.LANGUAGE) {
                 // The languages the user dictates in, as the keyboard's language chip lists them on a long
@@ -1298,6 +1344,18 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         }
         val iconColor = color(R.color.dictate_overlay_icon)
         val discardColor = color(R.color.dictate_overlay_recording)
+        val autoOn = prefs.dictate.longformMode.get() == DictateLongformMode.AUTO
+        menuRow(
+            context.getString(
+                if (autoOn) R.string.dictate__overlay_auto_split_on else R.string.dictate__overlay_auto_split_off,
+            ),
+            if (autoOn) R.drawable.ic_dictate_overlay_check else R.drawable.ic_dictate_overlay_transcribe,
+            if (autoOn) prefs.dictate.floatingButtonColor.get().toArgb() else iconColor,
+            bold = autoOn,
+        ) {
+            vibrateTapIfEnabled()
+            DictateController.toggleAutoSplit(context)
+        }
         menuRow(
             context.getString(R.string.dictate__overlay_insert),
             R.drawable.ic_dictate_overlay_paste,
@@ -1528,6 +1586,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             DictateController.segmentsInFlight.value,
         )
         newSkin.onPendingSendEnterChanged(DictateController.pendingSendEnter.value)
+        newSkin.onAutoSplitChanged(prefs.dictate.longformMode.get() == DictateLongformMode.AUTO)
         skin = newSkin
         // Before the first layout pass: a pill built for the right edge has to be mirrored already when it
         // is measured, or its first frame is the unmirrored one. Pushed straight at the skin rather than
@@ -2163,6 +2222,10 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             ?.start()
         // Keep the undo button in step with the bubble: hide it while dimmed, restore it on wake.
         if (dim) hideUndo() else manageUndo(DictateController.state.value, added)
+    }
+
+    internal fun vibrateTapIfEnabled() {
+        if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
     }
 
     private fun vibrateTap() {
