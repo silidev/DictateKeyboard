@@ -43,6 +43,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -106,6 +107,7 @@ import kotlinx.coroutines.withContext
 import org.florisboard.lib.compose.FlorisIconButton
 import org.florisboard.lib.compose.florisDialogScroll
 import org.florisboard.lib.compose.stringRes
+import java.io.File
 
 /**
  * Transcription history / activity log (issue #140): a browsable, searchable list of recent dictations
@@ -179,6 +181,37 @@ fun DictateHistoryScreen() = FlorisScreen {
     // freeze the dialog at the state it had when opened — pinning from inside it did not light up the icon
     // until the dialog was closed and reopened. Resolved against the live list on every recomposition.
     var detailEntryId by remember { mutableStateOf<Long?>(null) }
+
+    val controllerState by DictateController.state.collectFlowAsState()
+    val isBusy = controllerState is DictateController.UiState.Recording ||
+        controllerState is DictateController.UiState.Transcribing ||
+        controllerState is DictateController.UiState.Rewording
+    var retranscribingId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(controllerState) {
+        if (retranscribingId == null) return@LaunchedEffect
+        when (val s = controllerState) {
+            is DictateController.UiState.Error -> {
+                Toast.makeText(context, s.message, Toast.LENGTH_LONG).show()
+                retranscribingId = null
+            }
+            is DictateController.UiState.Idle -> {
+                retranscribingId = null
+            }
+            else -> Unit
+        }
+    }
+
+    val startRetranscribe: (DictateHistoryEntry) -> Unit = { entry ->
+        val path = entry.audioPath
+        val file = path?.let(::File)
+        if (file == null || !file.exists() || file.length() == 0L) {
+            Toast.makeText(context, R.string.dictate__history_audio_missing, Toast.LENGTH_SHORT).show()
+        } else if (!isBusy) {
+            retranscribingId = entry.id
+            DictateController.retranscribeHistoryEntry(context, entry, commitToField = false)
+        }
+    }
 
     val filtered = remember(entries, query) {
         val q = query.trim()
@@ -295,7 +328,10 @@ fun DictateHistoryScreen() = FlorisScreen {
                         Column(modifier = Modifier.animateItem()) {
                             HistoryRow(
                                 entry = entry,
+                                isRetranscribing = retranscribingId == entry.id && isBusy,
+                                retranscribeEnabled = !isBusy,
                                 onOpen = { detailEntryId = entry.id },
+                                onRetranscribe = { startRetranscribe(entry) },
                                 onShare = { shareText(context, entry.text) },
                                 onCopy = {
                                     copyToClipboard(context, entry.text)
@@ -316,6 +352,9 @@ fun DictateHistoryScreen() = FlorisScreen {
         detailEntry?.let { entry ->
             DetailDialog(
                 entry = entry,
+                isRetranscribing = retranscribingId == entry.id && isBusy,
+                retranscribeEnabled = !isBusy,
+                onRetranscribe = { startRetranscribe(entry) },
                 onShare = { shareText(context, entry.text) },
                 onExport = { DictateController.exportHistoryAudio(context, entry) },
                 onTogglePin = { scope.launch { DictateHistoryStore.setPinned(context, entry.id, !entry.pinned) } },
@@ -628,7 +667,10 @@ private fun OptionRow(
 @Composable
 private fun HistoryRow(
     entry: DictateHistoryEntry,
+    isRetranscribing: Boolean,
+    retranscribeEnabled: Boolean,
     onOpen: () -> Unit,
+    onRetranscribe: () -> Unit,
     onShare: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit,
@@ -675,21 +717,43 @@ private fun HistoryRow(
                 )
             }
         }
-        // Uniform 44dp buttons with 24dp icons so share / copy / delete all read the same size. Share and
-        // copy are disabled for a failed entry (no committed text yet) until it is re-transcribed.
-        IconButton(onClick = onShare, enabled = !entry.failed, modifier = Modifier.size(44.dp)) {
-            Icon(
-                imageVector = Icons.Default.Share,
-                contentDescription = stringRes(R.string.dictate__stats_share),
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        IconButton(onClick = onCopy, enabled = !entry.failed, modifier = Modifier.size(44.dp)) {
-            Icon(
-                imageVector = Icons.Default.ContentCopy,
-                contentDescription = stringRes(R.string.dictate__history_copy),
-                modifier = Modifier.size(24.dp),
-            )
+        // Uniform 44dp buttons with 24dp icons so share / copy / delete all read the same size. Failed
+        // entries with retained audio offer a direct re-transcribe button instead of disabled share/copy.
+        if (entry.failed && entry.audioPath != null) {
+            IconButton(
+                onClick = onRetranscribe,
+                enabled = retranscribeEnabled,
+                modifier = Modifier.size(44.dp),
+            ) {
+                if (isRetranscribing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Autorenew,
+                        contentDescription = stringRes(R.string.dictate__history_retranscribe),
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        } else {
+            IconButton(onClick = onShare, enabled = !entry.failed, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = stringRes(R.string.dictate__stats_share),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            IconButton(onClick = onCopy, enabled = !entry.failed, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = stringRes(R.string.dictate__history_copy),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
         IconButton(onClick = onDelete, modifier = Modifier.size(44.dp)) {
             Icon(
@@ -705,6 +769,9 @@ private fun HistoryRow(
 @Composable
 private fun DetailDialog(
     entry: DictateHistoryEntry,
+    isRetranscribing: Boolean,
+    retranscribeEnabled: Boolean,
+    onRetranscribe: () -> Unit,
     onShare: () -> Unit,
     onExport: () -> Unit,
     onTogglePin: () -> Unit,
@@ -805,6 +872,24 @@ private fun DetailDialog(
                             contentDescription = stringRes(R.string.action__export),
                             modifier = Modifier.size(24.dp),
                         )
+                    }
+                    IconButton(
+                        onClick = { stop(); onRetranscribe() },
+                        enabled = retranscribeEnabled,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        if (isRetranscribing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Autorenew,
+                                contentDescription = stringRes(R.string.dictate__history_retranscribe),
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
                 IconButton(onClick = onShare, enabled = !entry.failed, modifier = Modifier.size(44.dp)) {

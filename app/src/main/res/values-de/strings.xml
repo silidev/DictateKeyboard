@@ -1899,6 +1899,7 @@
     <string name="dictate__history_audio_missing">Aufnahme ist nicht mehr verfügbar.</string>
     <string name="dictate__history_copied">In die Zwischenablage kopiert</string>
     <string name="dictate__history_play">Aufnahme abspielen</string>
+    <string name="dictate__history_retranscribe">Aufnahme neu transkribieren</string>
     <string name="dictate__history_copy">Transkript kopieren</string>
     <string name="dictate__history_delete">Eintrag löschen</string>
     <string name="dictate__history_clear_title">Verlauf löschen?</string>

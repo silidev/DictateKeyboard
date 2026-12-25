@@ -2078,6 +2078,7 @@ object DictateController {
         // and is never handed on again.
         fallbackAccount: ProviderAccount? = null,
         sendEnter: Boolean = false,
+        commitToField: Boolean = true,
     ) {
         logLatency(latencyTrace, "transcribeEntered")
         val account = fallbackAccount ?: if (forceLocal) localTranscriptionAccount() else transcriptionAccount()
@@ -2468,6 +2469,7 @@ object DictateController {
                     latencyTrace = latencyTrace,
                     handedOver = handedOver,
                     sendEnter = sendEnter,
+                    commitToField = commitToField,
                 )
                 logLatency(latencyTrace, "finalizeCompleted", finalizeStartedNanos)
                 outcome = "success"
@@ -2499,6 +2501,7 @@ object DictateController {
                     adoptHistoryId = pendingHistoryId, latencyTrace = latencyTrace, handedOver = handedOver,
                     fallbackAccount = h.account,
                     sendEnter = sendEnter,
+                    commitToField = commitToField,
                 )
             } catch (e: DictateApiException) {
                 outcome = "apiError"
@@ -2609,6 +2612,7 @@ object DictateController {
         // same breath as the end, never after an Idle, which the floating button reads as a finished success.
         endNotice: UiState.Error? = null,
         sendEnter: Boolean = false,
+        commitToField: Boolean = true,
     ) {
         swallowedRewording = null // this dictation's own slate (issue #284)
         // The spoken command word (#139): a transcript that opens with the user's trigger is an
@@ -2704,7 +2708,9 @@ object DictateController {
         var continues = false
         // What the field now ends in, separator included, when it is this dictation as written (#468).
         var inField = ""
-        if (finalizeViaComposing) {
+        if (!commitToField) {
+            lead = ""
+        } else if (finalizeViaComposing) {
             // Realtime (#128): replace the live-streamed preview with the finished (reworded) result via the
             // minimal diff, then honor auto-enter — instead of committing on top of the preview.
             val outSink = sink(appContext)
@@ -4623,7 +4629,7 @@ object DictateController {
         }
         if (text.isBlank()) return
         if (!prefs.dictate.historyEnabled.get()) return
-        if (isSensitiveDictationField(appContext)) return
+        if (capture.replayHistoryId == null && isSensitiveDictationField(appContext)) return
         capture.replayHistoryId?.let { id ->
             DictateHistoryStore.updateText(appContext, id, text, originalText, capture.engine)
             return
@@ -4753,7 +4759,11 @@ object DictateController {
      * The temp copy keeps the stored extension (#322). It used to be `.wav` unconditionally, which for
      * an imported voice note renamed Ogg bytes into a WAV and told the provider so.
      */
-    fun retranscribeHistoryEntry(context: Context, entry: DictateHistoryEntry) {
+    fun retranscribeHistoryEntry(
+        context: Context,
+        entry: DictateHistoryEntry,
+        commitToField: Boolean = true,
+    ) {
         if (_state.value is UiState.Recording || _state.value is UiState.Transcribing ||
             _state.value is UiState.Rewording
         ) return
@@ -4762,13 +4772,14 @@ object DictateController {
         if (!src.exists() || src.length() == 0L) return
         val temp = File(context.cacheDir, "dictate_history_replay.${src.extension.ifEmpty { "wav" }}")
         runCatching { src.copyTo(temp, overwrite = true) }.getOrElse { return }
-        claimKeyboardOutput()
+        if (commitToField) claimKeyboardOutput()
         clearError()
         // A failed entry's first successful re-transcribe SHOULD count stats (it was never counted); an
         // already-successful entry's re-transcribe must not double-count → isReplay only when not failed.
         transcribe(
             context, temp, entry.durationSecs, gate = false,
             isReplay = !entry.failed, source = entry.source, replayHistoryId = entry.id,
+            commitToField = commitToField,
         )
     }
 

@@ -2650,6 +2650,7 @@
     <string name="dictate__history_audio_missing" comment="Shown when a stored recording can no longer be played back">Recording is no longer available.</string>
     <string name="dictate__history_copied" comment="Toast confirmation after copying a transcript">Copied to clipboard</string>
     <string name="dictate__history_play" comment="Accessibility description for the play/stop recording button">Play recording</string>
+    <string name="dictate__history_retranscribe" comment="Accessibility description for the re-transcribe recording button">Re-transcribe recording</string>
     <string name="dictate__history_copy" comment="Accessibility description for the copy transcript button">Copy transcript</string>
     <string name="dictate__history_delete" comment="Accessibility description for the delete entry button">Delete entry</string>
     <string name="dictate__history_clear_title" comment="Title of the clear-history confirmation dialog">Clear history?</string>
