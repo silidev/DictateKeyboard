@@ -54,14 +54,12 @@ internal class HandyCompactBarSkin(
     private val idleSize = host.sdp(48)
     private val barHeight = host.sdp(60)
     private val btnSize = host.sdp(48)
-    private val sendBtnWidth = host.sdp(68)
-    private val sendBtnHeight = host.sdp(52)
     private val btnPad = host.sdp(10)
     private val btnGap = host.sdp(4)
     private val horizontalPad = host.sdp(6)
 
     private val maxBarWidth: Int
-        get() = host.sdp(240).coerceAtMost((screenWidthPx - host.dp(16)).coerceAtLeast(idleSize * 3))
+        get() = host.sdp(216).coerceAtMost((screenWidthPx - host.dp(16)).coerceAtLeast(idleSize * 3))
     private val workingBarWidth: Int
         get() = host.sdp(216).coerceAtMost(maxBarWidth)
 
@@ -118,6 +116,7 @@ internal class HandyCompactBarSkin(
     private val sendBtn = ImageView(context).apply {
         setImageResource(R.drawable.ic_dictate_overlay_transcribe)
         imageTintList = ColorStateList.valueOf(host.accentColor)
+        setPadding(btnPad, btnPad, btnPad, btnPad)
     }
     private val autoSplitBadge = TextView(context).apply {
         text = "A"
@@ -134,16 +133,15 @@ internal class HandyCompactBarSkin(
     }
     private val sendBtnContainer = FrameLayout(context).apply {
         background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = sendBtnHeight / 2f
-            setColor(ColorUtils.setAlphaComponent(host.accentColor, if (isDarkTheme) 36 else 28))
-            setStroke(host.dp(1).coerceAtLeast(1), ColorUtils.setAlphaComponent(host.accentColor, 140))
+            shape = GradientDrawable.OVAL
+            setColor(btnSurfaceColor)
+            setStroke(host.dp(1).coerceAtLeast(1), borderColor)
         }
-        addView(sendBtn, FrameLayout.LayoutParams(host.sdp(24), host.sdp(24), Gravity.CENTER))
-        addView(autoSplitBadge, FrameLayout.LayoutParams(host.sdp(14), host.sdp(14), Gravity.TOP or Gravity.END).apply {
-            topMargin = host.sdp(2)
-            marginEnd = host.sdp(2)
-        })
+        addView(sendBtn, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+        ))
+        addView(autoSplitBadge, FrameLayout.LayoutParams(host.sdp(14), host.sdp(14), Gravity.TOP or Gravity.END))
     }
     private val stopBtn = makeRoundButton(R.drawable.ic_dictate_overlay_stop, primaryTextColor)
     private val enterBtn = makeRoundButton(R.drawable.ic_dictate_overlay_enter, primaryTextColor)
@@ -225,9 +223,7 @@ internal class HandyCompactBarSkin(
             marginEnd = host.sdp(4)
         })
         addView(pauseBtn, btnLp(marginEnd = btnGap))
-        addView(sendBtnContainer, LinearLayout.LayoutParams(sendBtnWidth, sendBtnHeight).apply {
-            marginEnd = btnGap
-        })
+        addView(sendBtnContainer, btnLp(marginEnd = btnGap))
         addView(stopBtn, btnLp(marginEnd = 0))
         addView(enterBtn, btnLp(marginEnd = btnGap))
         addView(abortBtn, btnLp(marginEnd = 0))
