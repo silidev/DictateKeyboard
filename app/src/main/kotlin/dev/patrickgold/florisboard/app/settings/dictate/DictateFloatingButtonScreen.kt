@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.SmartButton
 import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.Adjust
@@ -78,6 +79,7 @@ import dev.patrickgold.jetpref.datastore.model.collectAsState
 import dev.patrickgold.jetpref.material.ui.JetPrefAlertDialog
 import org.florisboard.lib.compose.rippleClickable
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonDesign
+import dev.patrickgold.florisboard.dictate.DictateFloatingButtonMeterEnterAction
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonShowWhen
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonSize
 import kotlinx.coroutines.launch
@@ -263,6 +265,31 @@ fun DictateFloatingButtonScreen() = FlorisScreen {
                         DictateFloatingButtonDesign.HANDY_BAR,
                         stringRes(R.string.dictate__floating_button_design_handy_bar),
                         stringRes(R.string.dictate__floating_button_design_handy_bar_summary),
+                    )
+                },
+            )
+
+            ListPreference(
+                prefs.dictate.floatingButtonMeterEnterAction,
+                icon = Icons.AutoMirrored.Filled.KeyboardReturn,
+                modifier = Modifier.settingsSearchAnchor("dictate__floating_button_meter_enter_action_title"),
+                title = stringRes(R.string.dictate__floating_button_meter_enter_action_title),
+                entries = listPrefEntries {
+                    entry(
+                        DictateFloatingButtonMeterEnterAction.CTRL_ENTER,
+                        stringRes(R.string.dictate__floating_button_meter_enter_action_ctrl_enter),
+                    )
+                    entry(
+                        DictateFloatingButtonMeterEnterAction.ENTER,
+                        stringRes(R.string.dictate__floating_button_meter_enter_action_enter),
+                    )
+                    entry(
+                        DictateFloatingButtonMeterEnterAction.SHIFT_ENTER,
+                        stringRes(R.string.dictate__floating_button_meter_enter_action_shift_enter),
+                    )
+                    entry(
+                        DictateFloatingButtonMeterEnterAction.ALT_ENTER,
+                        stringRes(R.string.dictate__floating_button_meter_enter_action_alt_enter),
                     )
                 },
             )

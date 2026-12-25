@@ -43,6 +43,7 @@ import dev.patrickgold.florisboard.BuildConfig
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.dictate.DictateController
+import dev.patrickgold.florisboard.dictate.DictateFloatingButtonMeterEnterAction
 import dev.patrickgold.florisboard.lib.devtools.flogDebug
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1268,7 +1269,8 @@ class DictateAccessibilityService : AccessibilityService() {
             } else if (connection != null) {
                 // Fields declaring no explicit enter action (multi-line editors, web chat textareas,
                 // terminals) may report ACTION_IME_ENTER as handled while doing nothing; send a real
-                // Enter key press matching AbstractEditorInstance.sendDownUpKeyEvent.
+                // Enter key press (with the configured modifier) matching AbstractEditorInstance.sendDownUpKeyEvent.
+                val metaState = resolveEnterMetaState(prefs.dictate.floatingButtonMeterEnterAction.get())
                 val sentKey = runCatching {
                     val eventTime = SystemClock.uptimeMillis()
                     val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
@@ -1279,7 +1281,7 @@ class DictateAccessibilityService : AccessibilityService() {
                             KeyEvent.ACTION_DOWN,
                             KeyEvent.KEYCODE_ENTER,
                             0,
-                            0,
+                            metaState,
                             KeyCharacterMap.VIRTUAL_KEYBOARD,
                             0,
                             flags,
@@ -1293,7 +1295,7 @@ class DictateAccessibilityService : AccessibilityService() {
                             KeyEvent.ACTION_UP,
                             KeyEvent.KEYCODE_ENTER,
                             0,
-                            0,
+                            metaState,
                             KeyCharacterMap.VIRTUAL_KEYBOARD,
                             0,
                             flags,
@@ -1398,6 +1400,13 @@ class DictateAccessibilityService : AccessibilityService() {
             return action.takeIf {
                 it != EditorInfo.IME_ACTION_NONE && it != EditorInfo.IME_ACTION_UNSPECIFIED
             }
+        }
+
+        internal fun resolveEnterMetaState(action: DictateFloatingButtonMeterEnterAction): Int = when (action) {
+            DictateFloatingButtonMeterEnterAction.ENTER -> 0
+            DictateFloatingButtonMeterEnterAction.CTRL_ENTER -> KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+            DictateFloatingButtonMeterEnterAction.SHIFT_ENTER -> KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+            DictateFloatingButtonMeterEnterAction.ALT_ENTER -> KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
         }
 
         private const val NOTIF_ID = 0xD1C7

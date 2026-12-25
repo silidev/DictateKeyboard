@@ -25,6 +25,7 @@ import dev.patrickgold.florisboard.app.settings.theme.SnyggLevel
 import dev.patrickgold.florisboard.app.setup.NotificationPermissionState
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonAppScope
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonDesign
+import dev.patrickgold.florisboard.dictate.DictateFloatingButtonMeterEnterAction
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonShowWhen
 import dev.patrickgold.florisboard.dictate.DictateLongformMode
 import dev.patrickgold.florisboard.dictate.audio.AudioSpeedUp
@@ -590,6 +591,12 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
         val floatingButtonDesign = enum(
             key = "dictate__floating_button_design",
             default = DictateFloatingButtonDesign.PILL,
+        )
+        // Key combination sent by the overlay Enter fallback on multi-line fields without an explicit
+        // editor action (e.g. tapping the compact bar level meter in web/AI chats).
+        val floatingButtonMeterEnterAction = enum(
+            key = "dictate__floating_button_meter_enter_action",
+            default = DictateFloatingButtonMeterEnterAction.CTRL_ENTER,
         )
         // Overall size of the floating button (scales the skin dimensions).
         val floatingButtonSize = enum(

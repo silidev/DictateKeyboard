@@ -1241,6 +1241,11 @@
     <string name="dictate__floating_button_design_lattice_summary">Eine Kugel aus Punkten: verknüpft sich im Leerlauf, wellt sich mit deiner Stimme, dreht sich beim Verarbeiten</string>
     <string name="dictate__floating_button_design_handy_bar">Kompaktleiste</string>
     <string name="dictate__floating_button_design_handy_bar_summary">Einzeilige Aufnahmeleiste mit Pegelmeter und direkten Buttons</string>
+    <string name="dictate__floating_button_meter_enter_action_title">Enter-Taste in mehrzeiligen Feldern</string>
+    <string name="dictate__floating_button_meter_enter_action_enter">Enter</string>
+    <string name="dictate__floating_button_meter_enter_action_ctrl_enter">Strg + Enter</string>
+    <string name="dictate__floating_button_meter_enter_action_shift_enter">Shift + Enter</string>
+    <string name="dictate__floating_button_meter_enter_action_alt_enter">Alt + Enter</string>
     <string name="dictate__overlay_insert">Einfügen</string>
     <string name="dictate__overlay_paste_last">Letztes einfügen</string>
     <string name="dictate__overlay_paused">Pausiert</string>

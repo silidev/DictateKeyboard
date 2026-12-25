@@ -10,7 +10,9 @@
 
 package dev.patrickgold.florisboard.dictate.overlay
 
+import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
+import dev.patrickgold.florisboard.dictate.DictateFloatingButtonMeterEnterAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -51,6 +53,26 @@ class OverlayEnterActionTest {
             DictateAccessibilityService.resolveExplicitEditorAction(
                 EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI,
             ),
+        )
+    }
+
+    @Test
+    fun `maps configured meter enter action to KeyEvent meta state`() {
+        assertEquals(
+            0,
+            DictateAccessibilityService.resolveEnterMetaState(DictateFloatingButtonMeterEnterAction.ENTER),
+        )
+        assertEquals(
+            KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON,
+            DictateAccessibilityService.resolveEnterMetaState(DictateFloatingButtonMeterEnterAction.CTRL_ENTER),
+        )
+        assertEquals(
+            KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON,
+            DictateAccessibilityService.resolveEnterMetaState(DictateFloatingButtonMeterEnterAction.SHIFT_ENTER),
+        )
+        assertEquals(
+            KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON,
+            DictateAccessibilityService.resolveEnterMetaState(DictateFloatingButtonMeterEnterAction.ALT_ENTER),
         )
     }
 }
