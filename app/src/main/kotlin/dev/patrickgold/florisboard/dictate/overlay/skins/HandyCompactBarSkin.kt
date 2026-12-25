@@ -39,7 +39,7 @@ import dev.patrickgold.florisboard.dictate.DictateController
  * - Recording / Paused: flat rounded pill with live horizontal dB meter with peak-hold
  *   (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Transcribe / Stop.
  *   Tapping the meter/timer area stops the recording and presses Enter after insertion.
- * - Transcribing / Rewording: compact working pill with spinner, status label, Enter toggle,
+ * - Transcribing / Rewording: compact working pill with spinner, status label, Enter cancel button (only when auto-submit is pending),
  *   and red X Abort.
  */
 internal class HandyCompactBarSkin(
@@ -329,6 +329,9 @@ internal class HandyCompactBarSkin(
 
     override fun onPendingSendEnterChanged(pending: Boolean) {
         pendingSendEnter = pending
+        if (mode == Mode.WORKING) {
+            enterBtn.visibility = if (pending) View.VISIBLE else View.GONE
+        }
         updateEnterButtonStyle()
     }
 
@@ -423,7 +426,7 @@ internal class HandyCompactBarSkin(
         workSpinner.visibility = View.VISIBLE
         workLabel.visibility = View.VISIBLE
         workLabel.text = context.getString(labelRes)
-        enterBtn.visibility = View.VISIBLE
+        enterBtn.visibility = if (pendingSendEnter) View.VISIBLE else View.GONE
         updateEnterButtonStyle()
         abortBtn.visibility = View.VISIBLE
         updateBarSize(workingBarWidth)

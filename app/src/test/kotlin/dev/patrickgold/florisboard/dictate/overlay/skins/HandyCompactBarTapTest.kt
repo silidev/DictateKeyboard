@@ -101,6 +101,36 @@ class HandyCompactBarTapTest {
     }
 
     @Test
+    fun `working mode hides enter target when enter button is gone`() {
+        val hiddenEnterTap = HandyCompactBarSkin.resolveTap(
+            mappedX = 340f,
+            localY = 60f,
+            slop = slop,
+            barHeight = barHeight,
+            pauseBounds = null,
+            sendBounds = null,
+            stopBounds = null,
+            enterBounds = null,
+            abortBounds = abortBtn,
+            meterColBounds = null,
+        )
+        val abortTap = HandyCompactBarSkin.resolveTap(
+            mappedX = 444f,
+            localY = 60f,
+            slop = slop,
+            barHeight = barHeight,
+            pauseBounds = null,
+            sendBounds = null,
+            stopBounds = null,
+            enterBounds = null,
+            abortBounds = abortBtn,
+            meterColBounds = null,
+        )
+        assertEquals(TapTarget.NONE, hiddenEnterTap)
+        assertEquals(TapTarget.ABORT, abortTap)
+    }
+
+    @Test
     fun `tapping outside bar vertical bounds resolves to none`() {
         assertEquals(TapTarget.NONE, resolveRecording(x = 100f, y = -1f))
         assertEquals(TapTarget.NONE, resolveRecording(x = 100f, y = barHeight + 1f))

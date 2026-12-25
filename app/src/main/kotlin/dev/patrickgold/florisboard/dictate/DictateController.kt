@@ -1941,16 +1941,17 @@ object DictateController {
         forceLocal: Boolean = false,
         sendEnter: Boolean = false,
     ) {
-        _pendingSendEnter.value = sendEnter
+        val effectiveSendEnter = sendEnter || prefs.dictate.autoEnter.get()
+        _pendingSendEnter.value = effectiveSendEnter
         setPushToTalk(phase = PushToTalkPhase.NONE)
         // Long-form segmented (#170): finish the segment queue instead of uploading one big file.
         if (segmentedActive) {
-            stopSegmentedAndFinalize(context, sendEnter = sendEnter)
+            stopSegmentedAndFinalize(context, sendEnter = effectiveSendEnter)
             return
         }
         // Real-time recording (#128): finalize the stream instead of uploading the whole file.
         if (realtimeSession != null) {
-            stopRealtimeAndFinalize(context, sendEnter = sendEnter)
+            stopRealtimeAndFinalize(context, sendEnter = effectiveSendEnter)
             return
         }
         val latencyTrace = BatchLatencyTrace()
@@ -1977,7 +1978,7 @@ object DictateController {
                 scope.launch { clearInterruptedAudioPref() }
                 transcribe(
                     context, carry, carryOverSeconds,
-                    forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = sendEnter,
+                    forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = effectiveSendEnter,
                 )
             } else {
                 carry?.delete()
@@ -1989,7 +1990,7 @@ object DictateController {
         if (carry == null) {
             transcribe(
                 context, audioFile, recordedSeconds,
-                forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = sendEnter,
+                forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = effectiveSendEnter,
             )
             return
         }
@@ -2003,14 +2004,14 @@ object DictateController {
             audioFile.delete()
             transcribe(
                 context, merged, recordedSeconds,
-                forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = sendEnter,
+                forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = effectiveSendEnter,
             )
         } else {
             // Merge failed (rare): transcribe at least the newly recorded segment.
             merged.delete()
             transcribe(
                 context, audioFile, recordedSeconds,
-                forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = sendEnter,
+                forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = effectiveSendEnter,
             )
         }
     }
@@ -2102,6 +2103,9 @@ object DictateController {
         commitToField: Boolean = true,
     ) {
         logLatency(latencyTrace, "transcribeEntered")
+        if (fallbackAccount == null && isReplay) {
+            _pendingSendEnter.value = commitToField && (sendEnter || prefs.dictate.autoEnter.get())
+        }
         val account = fallbackAccount ?: if (forceLocal) localTranscriptionAccount() else transcriptionAccount()
         val apiKey = account.apiKey
         val preset = presetFor(account)
@@ -2784,7 +2788,7 @@ object DictateController {
             if (!edited) inField = lead + written + trail
             // Not after an edit at the last moment: the user is in the middle of the text, and auto-enter
             // would send it.
-            val shouldSendEnter = _pendingSendEnter.value || prefs.dictate.autoEnter.get()
+            val shouldSendEnter = _pendingSendEnter.value
             _pendingSendEnter.value = false
             if (shouldSendEnter && outputText.isNotEmpty() && !edited) {
                 performEnterOnSink(outSink)
@@ -3553,8 +3557,9 @@ object DictateController {
                     segmentAudioFiles[i] = w
                 }
                 segmentStopped = true
-                segmentSendEnter = sendEnter && !discardFinal
-                _pendingSendEnter.value = sendEnter && !discardFinal
+                val effectiveSendEnter = (sendEnter || prefs.dictate.autoEnter.get()) && !discardFinal
+                segmentSendEnter = effectiveSendEnter
+                _pendingSendEnter.value = effectiveSendEnter
                 segmentInFlightCount++
                 _segmentsInFlight.value = segmentInFlightCount
                 i to w
@@ -3978,7 +3983,7 @@ object DictateController {
         }
         // No auto-enter on an empty result (e.g. silence): don't fire a stray newline into the field (#124),
         // and none when nothing landed either (#278) — an Enter on a swallowed insert sends an empty message.
-        if (committed && (sendEnter || prefs.dictate.autoEnter.get())) {
+        if (committed && sendEnter) {
             performEnterOnSink(sink)
         }
         return committed
