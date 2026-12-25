@@ -145,6 +145,29 @@ class PromptsDatabaseHelper private constructor(
         changed()
     }
 
+    /**
+     * Deletes rows whose NAME and PROMPT match any of the localized [defaultSeeds] entries.
+     * Returns the number of deleted rows.
+     */
+    fun deleteDefaultSeeds(): Int {
+        val seeds = defaultSeeds().map {
+            context.getString(it.nameRes) to context.getString(it.promptRes)
+        }
+        val db = writableDatabase
+        var deleted = 0
+        db.beginTransaction()
+        try {
+            for ((name, prompt) in seeds) {
+                deleted += db.delete("PROMPTS", "NAME = ? AND PROMPT = ?", arrayOf(name, prompt))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (deleted > 0) changed()
+        return deleted
+    }
+
     fun get(id: Int): PromptModel? {
         val db = readableDatabase
         return db.rawQuery("SELECT * FROM PROMPTS WHERE ID = ?", arrayOf(id.toString())).use { cursor ->

@@ -414,6 +414,16 @@
             android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
             tools:node="remove"/>
 
+        <!-- ADB-only sync receiver for mappings and prompts (protected by DUMP permission). -->
+        <receiver
+            android:name="dev.patrickgold.florisboard.dictate.sync.DictateAdbSyncReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="dev.patrickgold.florisboard.dictate.ADB_SYNC"/>
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>
