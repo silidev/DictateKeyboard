@@ -35,6 +35,28 @@ more speech engines, in the cloud or on your phone.
 
 ---
 
+## 🛠️ Fork Changes (vs. Upstream)
+
+Prioritized by importance and grouped by scope:
+
+### Major
+
+- **Compact Bar Floating Overlay (`HandyCompactBarSkin`)** — HandyASR-inspired single-row floating dictation bar with live dB level meter & timer, enlarged inline controls (Pause/Resume, intermediate Transcribe/Insert without stopping recording, Stop), and a working pill with spinner and red-X abort button (stops an in-flight transcription while keeping the recording for resend, or cancels rewording).
+- **Tap-to-Stop & Send Enter** — Tapping the level-meter/timer area in the Compact Bar stops recording, transcribes, and automatically sends Enter after insertion (independent of the global Auto-Enter setting), including reliable Enter dispatch in multi-line fields and web chats.
+
+### Medium
+
+- **Side-by-Side Beta/Debug Install** — `debug` and `beta` builds install alongside upstream Production `Dictate` with distinct `Dictate Beta` / `(Beta)` system labels and an amber `BETA` badge on the floating overlay.
+- **Recording Context Menu & Overlay Insert** — Long-pressing the floating overlay during recording opens a context menu with *Insert* (re-inserts the last dictation via Accessibility sink without interrupting recording), *History*, and *Discard remaining*; *Insert* and *History* are also configurable in the idle long-press menu.
+
+### Minor
+
+- **Lower Request Timeout Minimum (5 s)** — The request timeout slider in *Providers* can be lowered down to `5 s` (step `5 s`, previously `30 s` / step `10 s`).
+- **Onboarding Setup Cancel** — Top-bar *Cancel* action on `SetupScreen` to dismiss onboarding without completing every step.
+- **Modular Overlay Skins Refactor** — Extracted `BubbleSkin` and individual floating-button designs into `dictate/overlay/skins/`.
+
+<br>
+
 ## 🎬 See it in action
 
 <table>

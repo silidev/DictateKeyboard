@@ -3422,6 +3422,31 @@ object DictateController {
      * Outside long-form it aborts the whole recording ([cancelRecording]). Used by the Smartbar, the legacy
      * layout and the floating button's × (#460), so every cancel button behaves the same.
      */
+    internal enum class AbortAction {
+        STOP_TRANSCRIPTION,
+        CANCEL_REWORDING,
+        CANCEL_OR_DISCARD_RECORDING,
+    }
+
+    internal fun resolveAbortAction(state: UiState): AbortAction = when (state) {
+        is UiState.Transcribing -> AbortAction.STOP_TRANSCRIPTION
+        is UiState.Rewording -> AbortAction.CANCEL_REWORDING
+        else -> AbortAction.CANCEL_OR_DISCARD_RECORDING
+    }
+
+    /**
+     * Aborts whichever operation is currently active from an overlay abort button:
+     * stops an in-flight transcription (keeping the recording for resend/history),
+     * cancels an in-flight rewording, or cancels/discards an active recording.
+     */
+    fun abortActiveOperation(context: Context) {
+        when (resolveAbortAction(_state.value)) {
+            AbortAction.STOP_TRANSCRIPTION -> stopTranscription(context)
+            AbortAction.CANCEL_REWORDING -> cancelRewording()
+            AbortAction.CANCEL_OR_DISCARD_RECORDING -> cancelOrDiscardSegment(context)
+        }
+    }
+
     fun cancelOrDiscardSegment(context: Context) {
         if (segmentedActive && _state.value is UiState.Recording) {
             stopSegmentedAndFinalize(context, discardFinal = true)

@@ -1499,7 +1499,8 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             DictateController.stopRecordingAndEnter(context)
         }
         override fun cancelRecording() {
-            DictateController.cancelOrDiscardSegment(context)
+            if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
+            DictateController.abortActiveOperation(context)
         }
     }
 

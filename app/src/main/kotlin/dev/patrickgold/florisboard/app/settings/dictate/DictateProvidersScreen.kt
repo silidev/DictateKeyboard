@@ -359,9 +359,9 @@ fun DictateProvidersScreen() = FlorisScreen {
                 title = stringRes(R.string.dictate__request_timeout_title),
                 summary = { stringRes(R.string.dictate__request_timeout_summary, "v" to it) },
                 valueLabel = { stringRes(R.string.unit__seconds__symbol, "v" to it) },
-                min = 30,
+                min = 5,
                 max = 600,
-                stepIncrement = 10,
+                stepIncrement = 5,
             )
         }
 
