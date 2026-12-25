@@ -15,7 +15,9 @@ import android.view.inputmethod.EditorInfo
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonMeterEnterAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class OverlayEnterActionTest {
     @Test
@@ -74,5 +76,94 @@ class OverlayEnterActionTest {
             KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON,
             DictateAccessibilityService.resolveEnterMetaState(DictateFloatingButtonMeterEnterAction.ALT_ENTER),
         )
+    }
+
+    @Test
+    fun `isSendButtonLabel matches send labels and resource IDs while rejecting non-send buttons`() {
+        assertTrue(isSendButtonLabel("Senden", null, null))
+        assertTrue(isSendButtonLabel(null, "Nachricht senden", null))
+        assertTrue(isSendButtonLabel("Send", null, null))
+        assertTrue(isSendButtonLabel(null, "Send message", null))
+        assertTrue(isSendButtonLabel("Absenden", null, null))
+        assertTrue(isSendButtonLabel(null, null, "com.facebook.aura:id/hatch-send-button"))
+        assertTrue(isSendButtonLabel(null, null, "com.example:id/btn_send"))
+
+        assertFalse(isSendButtonLabel(null, "Spracheingabe", null))
+        assertFalse(isSendButtonLabel(null, "Anhang hinzufügen", null))
+        assertFalse(isSendButtonLabel(null, "Sprachanruf starten", null))
+        assertFalse(isSendButtonLabel(null, null, "com.facebook.aura:id/hatch-voice-call-button"))
+        assertFalse(isSendButtonLabel("Abbrechen", null, "com.example:id/cancel_send"))
+        assertFalse(isSendButtonLabel(null, "Delete", "com.example:id/delete"))
+    }
+
+    private data class FakeNode(
+        val id: String,
+        val text: String? = null,
+        val desc: String? = null,
+        val resourceId: String? = null,
+        val clickable: Boolean = false,
+        val enabled: Boolean = true,
+        val editable: Boolean = false,
+        val visible: Boolean = true,
+        var parent: FakeNode? = null,
+        val children: MutableList<FakeNode> = mutableListOf(),
+    ) {
+        fun addChild(child: FakeNode): FakeNode {
+            child.parent = this
+            children.add(child)
+            return child
+        }
+    }
+
+    @Test
+    fun `findSendButton finds sibling send button in Muse-like composer and ignores voice or container`() {
+        val root = FakeNode("root")
+        val distantSend = root.addChild(FakeNode("distant-send", desc = "Senden", clickable = true))
+        val composerRow = root.addChild(FakeNode("composer-row", desc = "Senden", clickable = true))
+        composerRow.addChild(FakeNode("attach", desc = "Anhang hinzufügen", clickable = true))
+        val input = composerRow.addChild(FakeNode("input", resourceId = "hatch-message-input", clickable = true, editable = true))
+        val sendBtn = composerRow.addChild(FakeNode("send", desc = "Senden", clickable = true))
+
+        val found = findSendButton(
+            focused = input,
+            root = root,
+            parent = { it.parent },
+            children = { it.children },
+            isClickable = { it.clickable },
+            isEnabled = { it.enabled },
+            isEditable = { it.editable },
+            isVisible = { it.visible },
+            textOf = { it.text },
+            descOf = { it.desc },
+            idOf = { it.resourceId },
+        )
+        assertEquals(sendBtn, found)
+        assertFalse(found == distantSend)
+        assertFalse(found == composerRow)
+        assertFalse(found == input)
+    }
+
+    @Test
+    fun `findSendButton resolves clickable wrapper around non-clickable label child`() {
+        val root = FakeNode("root")
+        val composerRow = root.addChild(FakeNode("composer-row"))
+        val input = composerRow.addChild(FakeNode("input", editable = true, clickable = true))
+        val sendWrapper = composerRow.addChild(FakeNode("send-wrapper", clickable = true))
+        sendWrapper.addChild(FakeNode("send-icon", desc = "Senden", clickable = false))
+
+        val found = findSendButton(
+            focused = input,
+            root = root,
+            parent = { it.parent },
+            children = { it.children },
+            isClickable = { it.clickable },
+            isEnabled = { it.enabled },
+            isEditable = { it.editable },
+            isVisible = { it.visible },
+            textOf = { it.text },
+            descOf = { it.desc },
+            idOf = { it.resourceId },
+        )
+        assertEquals(sendWrapper, found)
     }
 }

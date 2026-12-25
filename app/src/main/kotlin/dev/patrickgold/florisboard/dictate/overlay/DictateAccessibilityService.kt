@@ -1270,6 +1270,7 @@ class DictateAccessibilityService : AccessibilityService() {
                 // Fields declaring no explicit enter action (multi-line editors, web chat textareas,
                 // terminals) may report ACTION_IME_ENTER as handled while doing nothing; send a real
                 // Enter key press (with the configured modifier) matching AbstractEditorInstance.sendDownUpKeyEvent.
+                val beforeEnterText = readFieldTextForEnterCheck(node)
                 val metaState = resolveEnterMetaState(prefs.dictate.floatingButtonMeterEnterAction.get())
                 val sentKey = runCatching {
                     val eventTime = SystemClock.uptimeMillis()
@@ -1304,7 +1305,12 @@ class DictateAccessibilityService : AccessibilityService() {
                     )
                     true
                 }.getOrDefault(false)
-                if (sentKey) return true
+                if (sentKey) {
+                    if (!beforeEnterText.isNullOrBlank() && !didEnterSubmitField(node, beforeEnterText)) {
+                        clickNearbySendButton(node)
+                    }
+                    return true
+                }
             }
         }
         if (node != null &&
@@ -1312,8 +1318,47 @@ class DictateAccessibilityService : AccessibilityService() {
         ) {
             return true
         }
+        if (clickNearbySendButton(node)) return true
         flogDebug { "auto-enter refused by the focused field" }
         return false
+    }
+
+    private fun readFieldTextForEnterCheck(node: AccessibilityNodeInfo?): String? =
+        readWholeFieldFromConnection()?.text ?: readNodeText(node)
+
+    private fun didEnterSubmitField(node: AccessibilityNodeInfo?, beforeText: String): Boolean {
+        val beforeTrimmed = beforeText.trim()
+        val deadline = SystemClock.uptimeMillis() + ENTER_SUBMIT_WAIT_MS
+        while (true) {
+            SystemClock.sleep(ENTER_SUBMIT_POLL_MS)
+            val afterText = readFieldTextForEnterCheck(node)
+            if (afterText == null || afterText.trim() != beforeTrimmed) return true
+            if (SystemClock.uptimeMillis() >= deadline) return false
+        }
+    }
+
+    private fun clickNearbySendButton(focusedNode: AccessibilityNodeInfo?): Boolean {
+        val button = findSendButton(
+            focused = focusedNode,
+            root = rootInActiveWindow,
+            parent = { it.parent },
+            children = { n -> (0 until n.childCount).mapNotNull { i -> n.getChild(i) } },
+            isClickable = { it.isClickable },
+            isEnabled = { it.isEnabled },
+            isEditable = { it.isEditable },
+            isVisible = { it.isVisibleToUser },
+            textOf = { it.text },
+            descOf = { it.contentDescription },
+            idOf = { it.viewIdResourceName },
+        ) ?: return false
+        val clicked = runCatching {
+            button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }.getOrDefault(false)
+        Log.i(
+            LOG_TAG,
+            "auto-enter fallback: clicked send button ok=$clicked id=${button.viewIdResourceName}",
+        )
+        return clicked
     }
 
     /** Clamps a selection index into [0, length]; a missing index (-1) maps to the end (append). */
@@ -1428,6 +1473,8 @@ class DictateAccessibilityService : AccessibilityService() {
         // perfectly good write reads as "swallowed", which is what sends the commit into the rebuilding
         // path and writes the text a second time.
         private const val VERIFY_WAIT_MS = 250L
+        private const val ENTER_SUBMIT_WAIT_MS = 200L
+        private const val ENTER_SUBMIT_POLL_MS = 40L
         private const val VERIFY_POLL_MS = 40L
         // The ceiling on all of a commit's waiting together. This runs on the main thread, so the
         // per-write waits above must not simply multiply with the paths tried and the retry.
