@@ -46,6 +46,7 @@ internal interface BubbleBarActions {
     fun flushSegment()
     fun stopRecording()
     fun stopRecordingAndEnter()
+    fun togglePendingSendEnter()
     fun cancelRecording()
 }
 
@@ -68,6 +69,9 @@ internal interface BubbleSkin {
 
     /** Notifies the skin when segmented/longform mode or in-flight segment count changes. */
     fun onSegmentedChanged(segmented: Boolean, inFlight: Int) {}
+
+    /** Notifies the skin when pending Enter-after-transcription state changes. */
+    fun onPendingSendEnterChanged(pending: Boolean) {}
     /**
      * The visuals. Laid out in the untouchable canvas window, which is never resized while it is on
      * screen, so a design that changes shape has to do so *inside* its root.

@@ -293,6 +293,11 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             DictateController.segmentFlushCount.collect { count -> if (count > 0) pulseNext() }
         }
         scope.launch {
+            DictateController.pendingSendEnter.collect { pending ->
+                skin?.onPendingSendEnterChanged(pending)
+            }
+        }
+        scope.launch {
             DictateAccessibilityService.foregroundPackage.collect { pkg -> onForegroundPackageChanged(pkg) }
         }
         scope.launch {
@@ -1498,6 +1503,10 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
             DictateController.stopRecordingAndEnter(context)
         }
+        override fun togglePendingSendEnter() {
+            if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
+            DictateController.togglePendingSendEnter()
+        }
         override fun cancelRecording() {
             if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
             DictateController.abortActiveOperation(context)
@@ -1518,6 +1527,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             DictateController.segmentedRecording.value,
             DictateController.segmentsInFlight.value,
         )
+        newSkin.onPendingSendEnterChanged(DictateController.pendingSendEnter.value)
         skin = newSkin
         // Before the first layout pass: a pill built for the right edge has to be mirrored already when it
         // is measured, or its first frame is the unmirrored one. Pushed straight at the skin rather than

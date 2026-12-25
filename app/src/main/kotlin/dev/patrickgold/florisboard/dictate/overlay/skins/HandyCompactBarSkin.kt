@@ -20,6 +20,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -38,7 +39,8 @@ import dev.patrickgold.florisboard.dictate.DictateController
  * - Recording / Paused: flat rounded pill with live horizontal dB meter with peak-hold
  *   (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Transcribe / Stop.
  *   Tapping the meter/timer area stops the recording and presses Enter after insertion.
- * - Transcribing / Rewording: compact working pill with spinner, status label, and red X Abort.
+ * - Transcribing / Rewording: compact working pill with spinner, status label, Enter toggle,
+ *   and red X Abort.
  */
 internal class HandyCompactBarSkin(
     private val host: BubbleSkinHost,
@@ -76,6 +78,7 @@ internal class HandyCompactBarSkin(
     private var mirrored: Boolean? = null
     private var segmented = false
     private var inFlightSegments = 0
+    private var pendingSendEnter = false
     private var displayedSecond = -1L
     private var spinAnim: ValueAnimator? = null
     private var partialSpinAnim: ValueAnimator? = null
@@ -112,6 +115,7 @@ internal class HandyCompactBarSkin(
     private val pauseBtn = makeRoundButton(R.drawable.ic_dictate_overlay_pause, primaryTextColor)
     private val sendBtn = makeRoundButton(R.drawable.ic_dictate_overlay_transcribe, host.accentColor)
     private val stopBtn = makeRoundButton(R.drawable.ic_dictate_overlay_stop, primaryTextColor)
+    private val enterBtn = makeRoundButton(R.drawable.ic_dictate_overlay_enter, primaryTextColor)
     private val abortBtn = makeRoundButton(
         R.drawable.ic_dictate_overlay_close,
         host.color(R.color.dictate_overlay_recording),
@@ -163,6 +167,7 @@ internal class HandyCompactBarSkin(
         setTextColor(primaryTextColor)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, host.sdpf(12.5f))
         isSingleLine = true
+        ellipsize = TextUtils.TruncateAt.END
         gravity = Gravity.CENTER_VERTICAL
         visibility = View.GONE
     }
@@ -183,14 +188,15 @@ internal class HandyCompactBarSkin(
         })
         addView(workSpinner, LinearLayout.LayoutParams(host.sdp(20), host.sdp(20)).apply {
             marginStart = host.sdp(4)
-            marginEnd = host.sdp(8)
+            marginEnd = host.sdp(6)
         })
         addView(workLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = host.sdp(6)
+            marginEnd = host.sdp(4)
         })
         addView(pauseBtn, btnLp(marginEnd = btnGap))
         addView(sendBtn, btnLp(marginEnd = btnGap))
         addView(stopBtn, btnLp(marginEnd = 0))
+        addView(enterBtn, btnLp(marginEnd = btnGap))
         addView(abortBtn, btnLp(marginEnd = 0))
     }
 
@@ -228,6 +234,7 @@ internal class HandyCompactBarSkin(
                 pauseBtn.visibility = View.VISIBLE
                 sendBtn.visibility = View.VISIBLE
                 stopBtn.visibility = View.VISIBLE
+                enterBtn.visibility = View.GONE
                 abortBtn.visibility = View.GONE
 
                 if (state.paused) {
@@ -291,6 +298,11 @@ internal class HandyCompactBarSkin(
         }
     }
 
+    override fun onPendingSendEnterChanged(pending: Boolean) {
+        pendingSendEnter = pending
+        updateEnterButtonStyle()
+    }
+
     override fun onTapAt(localX: Float, localY: Float): Boolean {
         if (mode == Mode.IDLE || mode == Mode.FLASH) return false
         val rowW = barRow.width
@@ -311,6 +323,7 @@ internal class HandyCompactBarSkin(
                 pauseBounds = visibleBounds(pauseBtn),
                 sendBounds = visibleBounds(sendBtn),
                 stopBounds = visibleBounds(stopBtn),
+                enterBounds = visibleBounds(enterBtn),
                 abortBounds = visibleBounds(abortBtn),
                 meterColBounds = visibleBounds(centerCol),
             )
@@ -319,6 +332,7 @@ internal class HandyCompactBarSkin(
             TapTarget.SEND -> actions.flushSegment()
             TapTarget.STOP -> actions.stopRecording()
             TapTarget.STOP_AND_ENTER -> actions.stopRecordingAndEnter()
+            TapTarget.ENTER -> actions.togglePendingSendEnter()
             TapTarget.ABORT -> actions.cancelRecording()
             TapTarget.NONE -> Unit
         }
@@ -327,7 +341,7 @@ internal class HandyCompactBarSkin(
 
     internal data class RectBounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
-    internal enum class TapTarget { PAUSE, SEND, STOP, STOP_AND_ENTER, ABORT, NONE }
+    internal enum class TapTarget { PAUSE, SEND, STOP, STOP_AND_ENTER, ENTER, ABORT, NONE }
 
     companion object {
         internal fun resolveTap(
@@ -338,6 +352,7 @@ internal class HandyCompactBarSkin(
             pauseBounds: RectBounds?,
             sendBounds: RectBounds?,
             stopBounds: RectBounds?,
+            enterBounds: RectBounds? = null,
             abortBounds: RectBounds?,
             meterColBounds: RectBounds?,
         ): TapTarget {
@@ -349,6 +364,7 @@ internal class HandyCompactBarSkin(
                 hits(pauseBounds) -> TapTarget.PAUSE
                 hits(sendBounds) -> TapTarget.SEND
                 hits(stopBounds) -> TapTarget.STOP
+                hits(enterBounds) -> TapTarget.ENTER
                 hits(abortBounds) -> TapTarget.ABORT
                 meterColBounds != null && mappedX >= 0f && mappedX <= (meterColBounds.right + slop) &&
                     localY >= 0f && localY <= barHeight.toFloat() -> TapTarget.STOP_AND_ENTER
@@ -374,6 +390,8 @@ internal class HandyCompactBarSkin(
         workSpinner.visibility = View.VISIBLE
         workLabel.visibility = View.VISIBLE
         workLabel.text = context.getString(labelRes)
+        enterBtn.visibility = View.VISIBLE
+        updateEnterButtonStyle()
         abortBtn.visibility = View.VISIBLE
         updateBarSize(workingBarWidth)
         startSpin()
@@ -386,6 +404,7 @@ internal class HandyCompactBarSkin(
         pauseBtn.visibility = View.GONE
         sendBtn.visibility = View.GONE
         stopBtn.visibility = View.GONE
+        enterBtn.visibility = View.GONE
         abortBtn.visibility = View.GONE
         idleIcon.visibility = View.VISIBLE
         idleIcon.setImageResource(resId)
@@ -417,6 +436,14 @@ internal class HandyCompactBarSkin(
         setImageResource(iconRes)
         setPadding(btnPad, btnPad, btnPad, btnPad)
         styleRoundButton(this, tint, btnSurfaceColor)
+    }
+
+    private fun updateEnterButtonStyle() {
+        if (pendingSendEnter) {
+            styleRoundButton(enterBtn, host.accentColor, ColorUtils.setAlphaComponent(host.accentColor, 40))
+        } else {
+            styleRoundButton(enterBtn, primaryTextColor, btnSurfaceColor)
+        }
     }
 
     private fun styleRoundButton(btn: ImageView, tint: Int, fill: Int) {

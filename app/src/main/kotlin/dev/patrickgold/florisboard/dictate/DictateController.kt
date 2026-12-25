@@ -329,6 +329,8 @@ object DictateController {
 
     // --- Real-time streaming transcription (issue #128) -----------------------------------------
     private val _interimText = MutableStateFlow("")
+    private val _pendingSendEnter = MutableStateFlow(false)
+    val pendingSendEnter: StateFlow<Boolean> = _pendingSendEnter.asStateFlow()
     /**
      * Live transcript while a real-time recording runs: finalized segments plus the current partial. The
      * Smartbar shows this as a live caption; the field only receives the finished (reworded) text on stop.
@@ -1004,6 +1006,20 @@ object DictateController {
     }
 
     /**
+     * Toggles whether Enter is pressed after the in-flight transcription or rewording commits its text.
+     * Active only while [UiState.Transcribing] or [UiState.Rewording].
+     */
+    fun togglePendingSendEnter(): Boolean {
+        if (_state.value !is UiState.Transcribing && _state.value !is UiState.Rewording) return false
+        val next = !_pendingSendEnter.value
+        _pendingSendEnter.value = next
+        if (segmentedActive) {
+            segmentSendEnter = next
+        }
+        return next
+    }
+
+    /**
      * Toggles a prompt in the recording-time queue (ROW layout): while a recording/transcription is in
      * flight, tapping a prompt chip enqueues it (or removes it if already queued) instead of applying it
      * immediately. The queue is applied in tap order to the finished transcript (see [applyPendingPrompts]).
@@ -1520,6 +1536,7 @@ object DictateController {
         _pendingPrompts.value = emptyList()
         // Cancelling a continued recording also throws away the carried-over interrupted segment.
         discardCarryOver()
+        _pendingSendEnter.value = false
         if (_state.value is UiState.Recording) {
             if (keepBarForMs > 0L) {
                 // Capture has already stopped; only the bar stays, so the mic being thrown has a bin to
@@ -1600,6 +1617,7 @@ object DictateController {
             return
         }
         abandonTranscribeJob()
+        _pendingSendEnter.value = false
         _state.value = UiState.Idle
     }
 
@@ -1646,6 +1664,7 @@ object DictateController {
             retained = kept
         }
         abandonTranscribeJob()
+        _pendingSendEnter.value = false
         // Straight from Transcribing to where the stop ends, never through Idle. An observer that sees
         // Transcribing → Idle reads a finished dictation: the floating button flashed its green check and then
         // no longer counted the chip as its own (seen on the emulator). The success buzz listens for the same
@@ -1680,6 +1699,7 @@ object DictateController {
         transcribeJob?.cancel()
         transcribeJob = null
         _pendingPrompts.value = emptyList()
+        _pendingSendEnter.value = false
         _state.value = UiState.Idle
     }
 
@@ -1703,6 +1723,7 @@ object DictateController {
         // a screen reader has to speak (#159), and the observer only hears what happens once it runs.
         ensureHapticObserver(appContext)
         if (refuseIfNoCredential(context)) return
+        _pendingSendEnter.value = false
         // Measured from here to the recorder running and to its first frame (#447): whatever is said
         // before that frame is not in the recording at all.
         val startRequestedAt = SystemClock.elapsedRealtime()
@@ -1921,6 +1942,7 @@ object DictateController {
         forceLocal: Boolean = false,
         sendEnter: Boolean = false,
     ) {
+        _pendingSendEnter.value = sendEnter
         setPushToTalk(phase = PushToTalkPhase.NONE)
         // Long-form segmented (#170): finish the segment queue instead of uploading one big file.
         if (segmentedActive) {
@@ -2754,6 +2776,7 @@ object DictateController {
             // This branch never went through commitOutput, so it never saw the insert-failure check
             // either (issue #277) — a swallowed write finished as Idle, i.e. a green check.
             if (reportOverlayInsertFailure(appContext, landed, outputText)) {
+                _pendingSendEnter.value = false
                 rememberLastDictation(appContext, outputText)
                 recordHistory(appContext, outputText, originalForHistory, recordedSeconds, capture, reworded = isLive)
                 discardRetainedAudio()
@@ -2762,7 +2785,9 @@ object DictateController {
             if (!edited) inField = lead + written + trail
             // Not after an edit at the last moment: the user is in the middle of the text, and auto-enter
             // would send it.
-            if ((sendEnter || prefs.dictate.autoEnter.get()) && outputText.isNotEmpty() && !edited) {
+            val shouldSendEnter = _pendingSendEnter.value || prefs.dictate.autoEnter.get()
+            _pendingSendEnter.value = false
+            if (shouldSendEnter && outputText.isNotEmpty() && !edited) {
                 performEnterOnSink(outSink)
             }
         } else {
@@ -2783,7 +2808,9 @@ object DictateController {
                 trail = seam.trail(casedOutput)
             }
             continues = seam.continues
-            val committed = commitOutput(appContext, lead + casedOutput + trail, sendEnter = sendEnter)
+            val effectiveSendEnter = _pendingSendEnter.value
+            _pendingSendEnter.value = false
+            val committed = commitOutput(appContext, lead + casedOutput + trail, sendEnter = effectiveSendEnter)
             if (committed) latencyTrace?.let { logLatency(it, "outputCommitted") }
             if (committed) inField = lead + casedOutput + trail
             // Floating button (#156): the accessibility insert can be silently swallowed by some app fields
@@ -3497,6 +3524,7 @@ object DictateController {
                 }
                 segmentStopped = true
                 segmentSendEnter = sendEnter && !discardFinal
+                _pendingSendEnter.value = sendEnter && !discardFinal
                 segmentInFlightCount++
                 _segmentsInFlight.value = segmentInFlightCount
                 i to w
@@ -3538,6 +3566,7 @@ object DictateController {
                 _segmentsInFlight.value = 0
                 segmentStopped = true
                 segmentSendEnter = false
+                _pendingSendEnter.value = false
             }
             finalizeSegmentedEnd(appContext)
         }

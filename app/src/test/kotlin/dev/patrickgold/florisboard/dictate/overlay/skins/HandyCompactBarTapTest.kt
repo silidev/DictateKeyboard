@@ -22,6 +22,7 @@ class HandyCompactBarTapTest {
     private val pauseBtn = RectBounds(left = 188, top = 12, right = 284, bottom = 108)
     private val sendBtn = RectBounds(left = 292, top = 12, right = 388, bottom = 108)
     private val stopBtn = RectBounds(left = 396, top = 12, right = 492, bottom = 108)
+    private val enterBtn = RectBounds(left = 292, top = 12, right = 388, bottom = 108)
     private val abortBtn = RectBounds(left = 396, top = 12, right = 492, bottom = 108)
 
     private fun resolveRecording(x: Float, y: Float): TapTarget = HandyCompactBarSkin.resolveTap(
@@ -57,7 +58,7 @@ class HandyCompactBarTapTest {
     }
 
     @Test
-    fun `working mode disables meter tap and keeps abort`() {
+    fun `working mode disables meter tap and keeps enter and abort`() {
         val leftTap = HandyCompactBarSkin.resolveTap(
             mappedX = 100f,
             localY = 60f,
@@ -66,6 +67,19 @@ class HandyCompactBarTapTest {
             pauseBounds = null,
             sendBounds = null,
             stopBounds = null,
+            enterBounds = enterBtn,
+            abortBounds = abortBtn,
+            meterColBounds = null,
+        )
+        val enterTap = HandyCompactBarSkin.resolveTap(
+            mappedX = 340f,
+            localY = 60f,
+            slop = slop,
+            barHeight = barHeight,
+            pauseBounds = null,
+            sendBounds = null,
+            stopBounds = null,
+            enterBounds = enterBtn,
             abortBounds = abortBtn,
             meterColBounds = null,
         )
@@ -77,10 +91,12 @@ class HandyCompactBarTapTest {
             pauseBounds = null,
             sendBounds = null,
             stopBounds = null,
+            enterBounds = enterBtn,
             abortBounds = abortBtn,
             meterColBounds = null,
         )
         assertEquals(TapTarget.NONE, leftTap)
+        assertEquals(TapTarget.ENTER, enterTap)
         assertEquals(TapTarget.ABORT, abortTap)
     }
 
