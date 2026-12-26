@@ -25,6 +25,8 @@ import android.content.IntentFilter
 import android.os.Handler
 import android.util.Log
 import androidx.core.os.UserManagerCompat
+import com.local.mobiletelemetry.MobileTelemetry
+import com.local.mobiletelemetry.TelemetryConfig
 import dev.patrickgold.florisboard.app.FlorisPreferenceModel
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.app.PreferenceRecovery
@@ -138,6 +140,20 @@ class FlorisApplication : Application() {
     }
 
     fun init() {
+        MobileTelemetry.init(
+            this,
+            TelemetryConfig(
+                appCode = "DIK",
+                appId = BuildConfig.APPLICATION_ID,
+                versionName = BuildConfig.VERSION_NAME,
+                versionCode = BuildConfig.VERSION_CODE,
+                gitSha = BuildConfig.MTL_GIT_SHA,
+                buildType = BuildConfig.BUILD_TYPE,
+                buildTime = BuildConfig.MTL_BUILD_TIME,
+                repo = BuildConfig.MTL_REPO,
+                token = BuildConfig.MTL_TOKEN,
+            ),
+        )
         cacheDir?.deleteContentsRecursively()
         scope.launch {
             // A settings file that cannot be read is kept rather than written over (#383): the migrators

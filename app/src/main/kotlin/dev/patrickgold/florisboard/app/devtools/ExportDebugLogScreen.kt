@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import com.local.mobiletelemetry.MobileTelemetry
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.clipboardManager
@@ -90,6 +91,22 @@ fun ExportDebugLogScreen() = FlorisScreen {
                 text = stringRes(R.string.devtools__debuglog__copy_for_github),
                 enabled = debugLog != null,
             )
+            if (MobileTelemetry.isConfigured()) {
+                FlorisButton(
+                    onClick = {
+                        context.showShortToastSync("Sende Logs…")
+                        MobileTelemetry.sendLogsNow(
+                            context,
+                            extraLogText = debugLog!!.joinToString("\n"),
+                        ) { res ->
+                            val msg = res.getOrElse { it.message ?: "Fehler beim Senden" }
+                            context.showShortToastSync(msg)
+                        }
+                    },
+                    text = "Logs senden",
+                    enabled = debugLog != null,
+                )
+            }
         }
     }
 

@@ -17,6 +17,8 @@
 import com.android.build.api.dsl.ApplicationExtension
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Properties
 
 plugins {
@@ -88,6 +90,20 @@ configure<ApplicationExtension> {
         }
 
         buildConfigField("String", "BUILD_COMMIT_HASH", "\"${getGitCommitHash().get()}\"")
+
+        val mtlProps = Properties().apply {
+            val f = rootProject.file("local.properties")
+            if (f.isFile) f.inputStream().use { load(it) }
+        }
+        fun mtlProp(key: String, fallback: String = ""): String =
+            (mtlProps.getProperty(key) ?: fallback).trim().replace("\"", "")
+        val mtlBuildTime = OffsetDateTime.now()
+            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX"))
+
+        buildConfigField("String", "MTL_REPO", "\"${mtlProp("mtl.repo")}\"")
+        buildConfigField("String", "MTL_TOKEN", "\"${mtlProp("mtl.token")}\"")
+        buildConfigField("String", "MTL_GIT_SHA", "\"${mtlProp("mtl.gitSha", getGitCommitHash(short = true).get())}\"")
+        buildConfigField("String", "MTL_BUILD_TIME", "\"$mtlBuildTime\"")
 
         sourceSets {
             maybeCreate("main").apply {
