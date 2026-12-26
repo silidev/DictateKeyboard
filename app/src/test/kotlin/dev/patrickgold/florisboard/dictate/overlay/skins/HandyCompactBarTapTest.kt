@@ -10,6 +10,7 @@
 
 package dev.patrickgold.florisboard.dictate.overlay.skins
 
+import dev.patrickgold.florisboard.dictate.overlay.skins.HandyCompactBarSkin.EnterButtonIcon
 import dev.patrickgold.florisboard.dictate.overlay.skins.HandyCompactBarSkin.RectBounds
 import dev.patrickgold.florisboard.dictate.overlay.skins.HandyCompactBarSkin.TapTarget
 import kotlin.test.Test
@@ -134,5 +135,11 @@ class HandyCompactBarTapTest {
     fun `tapping outside bar vertical bounds resolves to none`() {
         assertEquals(TapTarget.NONE, resolveRecording(x = 100f, y = -1f))
         assertEquals(TapTarget.NONE, resolveRecording(x = 100f, y = barHeight + 1f))
+    }
+
+    @Test
+    fun `enter button icon reflects auto-submit state`() {
+        assertEquals(EnterButtonIcon.ENTER, HandyCompactBarSkin.enterIconFor(false))
+        assertEquals(EnterButtonIcon.ENTER_OFF, HandyCompactBarSkin.enterIconFor(true))
     }
 }

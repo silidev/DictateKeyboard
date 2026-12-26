@@ -39,7 +39,7 @@ import dev.patrickgold.florisboard.dictate.DictateController
  * - Recording / Paused: flat rounded pill with live horizontal dB meter with peak-hold
  *   (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Transcribe / Stop.
  *   Tapping the meter/timer area stops the recording and presses Enter after insertion.
- * - Transcribing / Rewording: compact working pill with spinner, status label, Enter cancel button (only when auto-submit is pending),
+ * - Transcribing / Rewording: compact working pill with spinner, status label, Enter toggle button (Enter icon when inactive, crossed-out Enter icon when auto-submit is active),
  *   and red X Abort.
  */
 internal class HandyCompactBarSkin(
@@ -329,9 +329,6 @@ internal class HandyCompactBarSkin(
 
     override fun onPendingSendEnterChanged(pending: Boolean) {
         pendingSendEnter = pending
-        if (mode == Mode.WORKING) {
-            enterBtn.visibility = if (pending) View.VISIBLE else View.GONE
-        }
         updateEnterButtonStyle()
     }
 
@@ -379,7 +376,11 @@ internal class HandyCompactBarSkin(
 
     internal enum class TapTarget { PAUSE, SEND, STOP, STOP_AND_ENTER, ENTER, ABORT, NONE }
 
+    internal enum class EnterButtonIcon { ENTER, ENTER_OFF }
+
     companion object {
+        internal fun enterIconFor(pendingSendEnter: Boolean): EnterButtonIcon =
+            if (pendingSendEnter) EnterButtonIcon.ENTER_OFF else EnterButtonIcon.ENTER
         internal fun resolveTap(
             mappedX: Float,
             localY: Float,
@@ -426,7 +427,7 @@ internal class HandyCompactBarSkin(
         workSpinner.visibility = View.VISIBLE
         workLabel.visibility = View.VISIBLE
         workLabel.text = context.getString(labelRes)
-        enterBtn.visibility = if (pendingSendEnter) View.VISIBLE else View.GONE
+        enterBtn.visibility = View.VISIBLE
         updateEnterButtonStyle()
         abortBtn.visibility = View.VISIBLE
         updateBarSize(workingBarWidth)
@@ -475,6 +476,11 @@ internal class HandyCompactBarSkin(
     }
 
     private fun updateEnterButtonStyle() {
+        val iconRes = when (enterIconFor(pendingSendEnter)) {
+            EnterButtonIcon.ENTER_OFF -> R.drawable.ic_dictate_overlay_enter_off
+            EnterButtonIcon.ENTER -> R.drawable.ic_dictate_overlay_enter
+        }
+        enterBtn.setImageResource(iconRes)
         if (pendingSendEnter) {
             styleRoundButton(enterBtn, host.accentColor, ColorUtils.setAlphaComponent(host.accentColor, 40))
         } else {
