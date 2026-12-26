@@ -23,6 +23,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -32,6 +33,7 @@ import android.os.PersistableBundle
 import android.provider.Settings
 import android.os.Bundle
 import android.util.Log
+import android.view.Display
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -1453,7 +1455,71 @@ class DictateAccessibilityService : AccessibilityService() {
         manager.createNotificationChannel(channel)
     }
 
+    /**
+     * Captures a scaled-down in-memory screenshot of the current screen on Android 11+ (API 30+),
+     * or calls [onResult] with null on older versions or if capture fails (e.g. `FLAG_SECURE`).
+     */
+    private fun takeStartScreenshot(onResult: (Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onResult(null)
+            return
+        }
+        takeScreenshot(
+            Display.DEFAULT_DISPLAY,
+            mainExecutor,
+            object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val hwBuffer = result.hardwareBuffer
+                    val scaled = try {
+                        val wrapped = Bitmap.wrapHardwareBuffer(hwBuffer, result.colorSpace)
+                        val software = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                        wrapped?.recycle()
+                        if (software == null) {
+                            null
+                        } else {
+                            val (targetW, targetH) = computeScaledSize(
+                                software.width,
+                                software.height,
+                                MAX_SCREENSHOT_DIMENSION,
+                            )
+                            if (targetW == software.width && targetH == software.height) {
+                                software
+                            } else {
+                                Bitmap.createScaledBitmap(software, targetW, targetH, true).also {
+                                    if (it !== software) software.recycle()
+                                }
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        Log.w("DictateOverlay", "takeScreenshot decode failed: ${t.message}")
+                        null
+                    } finally {
+                        hwBuffer.close()
+                    }
+                    onResult(scaled)
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    Log.w("DictateOverlay", "takeScreenshot failed: errorCode=$errorCode")
+                    onResult(null)
+                }
+            },
+        )
+    }
+
     companion object {
+        internal const val MAX_SCREENSHOT_DIMENSION = 960
+
+        /** Scales [width]x[height] proportionally so neither side exceeds [maxDim]. */
+        internal fun computeScaledSize(width: Int, height: Int, maxDim: Int): Pair<Int, Int> {
+            if (width <= 0 || height <= 0 || maxDim <= 0) return 0 to 0
+            val largest = maxOf(width, height)
+            if (largest <= maxDim) return width to height
+            val scale = maxDim.toFloat() / largest.toFloat()
+            val w = (width * scale).toInt().coerceAtLeast(1)
+            val h = (height * scale).toInt().coerceAtLeast(1)
+            return w to h
+        }
         /**
          * The explicit IME editor action declared by [imeOptions] (Send, Search, Go, Done, …), or null
          * when the field asks for no enter action ([EditorInfo.IME_FLAG_NO_ENTER_ACTION],
@@ -1738,5 +1804,15 @@ class DictateAccessibilityService : AccessibilityService() {
 
         /** Remove the live preview entirely (recording cancelled). */
         fun clearPreview() { instance?.clearPreviewOnFocused() }
+
+        /** Captures a scaled-down screenshot of the current screen in memory (Android 11+). */
+        fun captureScreenshot(onResult: (Bitmap?) -> Unit) {
+            val svc = instance
+            if (svc == null) {
+                onResult(null)
+                return
+            }
+            svc.takeStartScreenshot(onResult)
+        }
     }
 }

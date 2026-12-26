@@ -13,6 +13,7 @@ package dev.patrickgold.florisboard.dictate.overlay
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -26,6 +27,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -43,7 +45,12 @@ internal class OverlayInsertFailureDialog(
     private val windowManager: WindowManager,
     private val onInsertOnNextFocus: ((String) -> Unit)? = null,
 ) {
-    private data class Payload(val message: String, val rescuedText: String)
+    private data class Payload(
+        val message: String,
+        val rescuedText: String,
+        val screenshot: Bitmap? = null,
+        val expanded: Boolean = false,
+    )
 
     private var pendingPayload: Payload? = null
     private var overlayView: View? = null
@@ -51,11 +58,15 @@ internal class OverlayInsertFailureDialog(
     private var screenOn = true
 
     /**
-     * Shows (or refreshes) the persistent foreground alert with [message] and [rescuedText] and
-     * triggers a strong triple-pulse alert vibration.
+     * Shows (or refreshes) the persistent foreground alert with [message], [rescuedText], and an
+     * optional [screenshot] captured when dictation started. Triggers a triple-pulse alert vibration.
      */
-    fun show(message: String, rescuedText: String) {
-        val payload = Payload(message, rescuedText)
+    fun show(message: String, rescuedText: String, screenshot: Bitmap? = null) {
+        val oldShot = pendingPayload?.screenshot
+        if (oldShot != null && oldShot !== screenshot && !oldShot.isRecycled) {
+            oldShot.recycle()
+        }
+        val payload = Payload(message, rescuedText, screenshot)
         pendingPayload = payload
         vibrateAlert()
         if (screenOn) attachView(payload)
@@ -82,10 +93,12 @@ internal class OverlayInsertFailureDialog(
         }
     }
 
-    /** Clears the pending alert and removes its window. */
+    /** Clears the pending alert, recycles any held screenshot, and removes its window. */
     fun dismiss() {
+        val shot = pendingPayload?.screenshot
         pendingPayload = null
         detachView()
+        if (shot != null && !shot.isRecycled) shot.recycle()
     }
 
     private fun attachView(payload: Payload) {
@@ -116,8 +129,15 @@ internal class OverlayInsertFailureDialog(
     }
 
     private fun buildView(payload: Payload): View {
-        val maxWidth = (context.resources.displayMetrics.widthPixels * 0.90f).roundToInt()
-        val maxTextHeight = dp(180)
+        val dm = context.resources.displayMetrics
+        val maxWidth = (dm.widthPixels * 0.90f).roundToInt()
+        val shot = payload.screenshot?.takeIf { !it.isRecycled }
+        val maxTextHeight = if (shot != null) dp(140) else dp(180)
+        val maxShotHeight = if (payload.expanded) {
+            (dm.heightPixels * 0.72f).roundToInt()
+        } else {
+            minOf(dp(220), (dm.heightPixels * 0.30f).roundToInt())
+        }
 
         val header = TextView(context).apply {
             text = "\u26A0 ${context.getString(R.string.dictate__overlay_insert_failed_title)}"
@@ -220,13 +240,83 @@ internal class OverlayInsertFailureDialog(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
             addView(messageView)
-            addView(
-                rescuedScroll,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(12) },
-            )
+            if (shot != null) {
+                val shotLabel = TextView(context).apply {
+                    text = context.getString(R.string.dictate__overlay_insert_failed_screenshot_label)
+                    setTextColor(COLOR_TEXT_MESSAGE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                }
+                val shotHint = TextView(context).apply {
+                    text = context.getString(
+                        if (payload.expanded) {
+                            R.string.dictate__overlay_insert_failed_screenshot_shrink
+                        } else {
+                            R.string.dictate__overlay_insert_failed_screenshot_enlarge
+                        },
+                    )
+                    setTextColor(0xFFA0A0A8.toInt())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+                val shotImage = object : ImageView(context) {
+                    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                        super.onMeasure(
+                            widthMeasureSpec,
+                            MeasureSpec.makeMeasureSpec(maxShotHeight, MeasureSpec.AT_MOST),
+                        )
+                    }
+                }.apply {
+                    setImageBitmap(shot)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    adjustViewBounds = true
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dpf(8f)
+                        setColor(COLOR_TEXT_BOX_BG)
+                        setStroke(dp(1).coerceAtLeast(1), COLOR_TEXT_BOX_BORDER)
+                    }
+                    clipToOutline = true
+                    setPadding(dp(2), dp(2), dp(2), dp(2))
+                    setOnClickListener {
+                        val toggled = payload.copy(expanded = !payload.expanded)
+                        pendingPayload = toggled
+                        attachView(toggled)
+                    }
+                }
+                addView(
+                    shotLabel,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(10) },
+                )
+                addView(
+                    shotImage,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        topMargin = dp(6)
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    },
+                )
+                addView(
+                    shotHint,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(4) },
+                )
+            }
+            if (!payload.expanded) {
+                addView(
+                    rescuedScroll,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(12) },
+                )
+            }
             addView(
                 insertNextButton,
                 LinearLayout.LayoutParams(

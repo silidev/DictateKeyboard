@@ -18,6 +18,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.graphics.PixelFormat
 import android.graphics.Point
@@ -183,6 +184,9 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     )
     private val pendingFocusInsert = PendingFocusInsert()
     private var pendingFocusTimeoutJob: Job? = null
+    /** Scaled-down in-memory screenshot taken when overlay dictation starts; shown if insert fails. */
+    private var startScreenshot: Bitmap? = null
+    private var startScreenshotSeq = 0L
 
     private var currentDesign = DictateFloatingButtonDesign.PILL
     private var sizeScale = DictateFloatingButtonSize.MEDIUM.scale
@@ -477,6 +481,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         snapAnim?.cancel()
         hidePromptMenu()
         insertFailureDialog.dismiss()
+        clearStartScreenshot()
         hide()
         skin?.destroy()
         service.stopMicForeground()
@@ -1596,6 +1601,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         override fun startRecordingWhileTranscribing() {
             if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
             weStartedDictation = true
+            captureDictationScreenshot()
             DictateController.startRecordingWhileTranscribing(context, DictateController.OutputTarget.OVERLAY)
         }
         override fun cancelRecording() {
@@ -2315,8 +2321,33 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         if (DictateController.canStartRecording()) {
             service.startMicForeground()
             weStartedDictation = true
+            captureDictationScreenshot()
         }
         start()
+    }
+
+    private fun captureDictationScreenshot() {
+        val seq = ++startScreenshotSeq
+        clearStartScreenshot()
+        DictateAccessibilityService.captureScreenshot { bmp ->
+            if (seq != startScreenshotSeq) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                return@captureScreenshot
+            }
+            startScreenshot = bmp
+        }
+    }
+
+    private fun takeStartScreenshot(): Bitmap? {
+        val bmp = startScreenshot
+        startScreenshot = null
+        return bmp?.takeIf { !it.isRecycled }
+    }
+
+    private fun clearStartScreenshot() {
+        val bmp = startScreenshot
+        startScreenshot = null
+        if (bmp != null && !bmp.isRecycled) bmp.recycle()
     }
 
     private fun armInsertOnNextFocus(text: String) {
@@ -2397,7 +2428,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         when (state) {
             is DictateController.UiState.Error -> if (state.rescuedText != null) {
                 weStartedDictation = false
-                insertFailureDialog.show(state.message, state.rescuedText)
+                insertFailureDialog.show(state.message, state.rescuedText, takeStartScreenshot())
                 if (!state.neutral) holdVisual(ERROR_HOLD_MS, BubbleFlashKind.ERROR)
                 DictateController.clearError()
             } else if (
@@ -2426,6 +2457,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
                 val finishedWork = prevState is DictateController.UiState.Transcribing ||
                     prevState is DictateController.UiState.Rewording
                 if (weStartedDictation && finishedWork) holdVisual(SUCCESS_HOLD_MS, BubbleFlashKind.SUCCESS)
+                clearStartScreenshot()
                 weStartedDictation = false
             }
             else -> Unit // recording / transcribing / rewording still in flight

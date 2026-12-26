@@ -1312,6 +1312,9 @@
     <string name="dictate__overlay_insert_failed_copied">Kopiert!</string>
     <string name="dictate__overlay_insert_failed_dismiss">OK</string>
     <string name="dictate__overlay_insert_failed_insert_next">In nächstes Feld einfügen</string>
+    <string name="dictate__overlay_insert_failed_screenshot_label">Hier wurde das Diktat gestartet:</string>
+    <string name="dictate__overlay_insert_failed_screenshot_enlarge">Zum Vergrößern tippen</string>
+    <string name="dictate__overlay_insert_failed_screenshot_shrink">Zum Verkleinern tippen</string>
     <string name="dictate__overlay_insert_next_armed">Tippe ins Zielfeld zum Einfügen (20 s)</string>
     <string name="dictate__overlay_insert_next_done">Text eingefügt</string>
     <string name="dictate__overlay_insert_next_expired">Zeit abgelaufen – Text in der Zwischenablage</string>
