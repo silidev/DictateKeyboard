@@ -39,7 +39,9 @@ import dev.patrickgold.florisboard.dictate.DictateController
  * - Recording / Paused: flat rounded pill with live horizontal dB meter with peak-hold
  *   (or amber "Paused" label) + tabular `m:ss` timer, and inline Pause / Transcribe / Stop.
  *   Tapping the meter/timer area stops the recording and presses Enter after insertion.
- * - Transcribing / Rewording: compact working pill with spinner, status label, Enter toggle button (Enter icon when inactive, crossed-out Enter icon when auto-submit is active),
+ * - Transcribing / Rewording: compact working pill with spinner, Mic button (disables auto-submit,
+ *   inserts the previous transcript in the background, and immediately starts a new recording),
+ *   Enter toggle button (Enter icon when inactive, crossed-out Enter icon when auto-submit is active),
  *   and red X Abort.
  */
 internal class HandyCompactBarSkin(
@@ -144,6 +146,7 @@ internal class HandyCompactBarSkin(
         addView(autoSplitBadge, FrameLayout.LayoutParams(host.sdp(14), host.sdp(14), Gravity.TOP or Gravity.END))
     }
     private val stopBtn = makeRoundButton(R.drawable.ic_dictate_overlay_stop, primaryTextColor)
+    private val recordAgainBtn = makeRoundButton(R.drawable.ic_dictate_overlay_mic, host.accentColor)
     private val enterBtn = makeRoundButton(R.drawable.ic_dictate_overlay_enter, primaryTextColor)
     private val abortBtn = makeRoundButton(
         R.drawable.ic_dictate_overlay_close,
@@ -192,6 +195,10 @@ internal class HandyCompactBarSkin(
         imageTintList = ColorStateList.valueOf(host.accentColor)
         visibility = View.GONE
     }
+    private val workSpinnerSlot = FrameLayout(context).apply {
+        visibility = View.GONE
+        addView(workSpinner, FrameLayout.LayoutParams(host.sdp(22), host.sdp(22), Gravity.CENTER))
+    }
     private val workLabel = TextView(context).apply {
         setTextColor(primaryTextColor)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, host.sdpf(12.5f))
@@ -215,9 +222,9 @@ internal class HandyCompactBarSkin(
             marginStart = host.sdp(4)
             marginEnd = host.sdp(6)
         })
-        addView(workSpinner, LinearLayout.LayoutParams(host.sdp(20), host.sdp(20)).apply {
-            marginStart = host.sdp(4)
-            marginEnd = host.sdp(6)
+        addView(workSpinnerSlot, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = host.sdp(2)
+            marginEnd = host.sdp(4)
         })
         addView(workLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginEnd = host.sdp(4)
@@ -225,6 +232,7 @@ internal class HandyCompactBarSkin(
         addView(pauseBtn, btnLp(marginEnd = btnGap))
         addView(sendBtnContainer, btnLp(marginEnd = btnGap))
         addView(stopBtn, btnLp(marginEnd = 0))
+        addView(recordAgainBtn, btnLp(marginEnd = btnGap))
         addView(enterBtn, btnLp(marginEnd = btnGap))
         addView(abortBtn, btnLp(marginEnd = 0))
     }
@@ -258,11 +266,13 @@ internal class HandyCompactBarSkin(
                 applyBarStyle(active = true)
                 idleIcon.visibility = View.GONE
                 centerCol.visibility = View.VISIBLE
+                workSpinnerSlot.visibility = View.GONE
                 workSpinner.visibility = View.GONE
                 workLabel.visibility = View.GONE
                 pauseBtn.visibility = View.VISIBLE
                 sendBtnContainer.visibility = View.VISIBLE
                 stopBtn.visibility = View.VISIBLE
+                recordAgainBtn.visibility = View.GONE
                 enterBtn.visibility = View.GONE
                 abortBtn.visibility = View.GONE
 
@@ -356,6 +366,7 @@ internal class HandyCompactBarSkin(
                 pauseBounds = visibleBounds(pauseBtn),
                 sendBounds = visibleBounds(sendBtnContainer),
                 stopBounds = visibleBounds(stopBtn),
+                recordAgainBounds = visibleBounds(recordAgainBtn),
                 enterBounds = visibleBounds(enterBtn),
                 abortBounds = visibleBounds(abortBtn),
                 meterColBounds = visibleBounds(centerCol),
@@ -365,6 +376,7 @@ internal class HandyCompactBarSkin(
             TapTarget.SEND -> actions.flushSegment()
             TapTarget.STOP -> actions.stopRecording()
             TapTarget.STOP_AND_ENTER -> actions.stopRecordingAndEnter()
+            TapTarget.RECORD_AGAIN -> actions.startRecordingWhileTranscribing()
             TapTarget.ENTER -> actions.togglePendingSendEnter()
             TapTarget.ABORT -> actions.cancelRecording()
             TapTarget.NONE -> Unit
@@ -374,7 +386,7 @@ internal class HandyCompactBarSkin(
 
     internal data class RectBounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
-    internal enum class TapTarget { PAUSE, SEND, STOP, STOP_AND_ENTER, ENTER, ABORT, NONE }
+    internal enum class TapTarget { PAUSE, SEND, STOP, STOP_AND_ENTER, RECORD_AGAIN, ENTER, ABORT, NONE }
 
     internal enum class EnterButtonIcon { ENTER, ENTER_OFF }
 
@@ -389,6 +401,7 @@ internal class HandyCompactBarSkin(
             pauseBounds: RectBounds?,
             sendBounds: RectBounds?,
             stopBounds: RectBounds?,
+            recordAgainBounds: RectBounds? = null,
             enterBounds: RectBounds? = null,
             abortBounds: RectBounds?,
             meterColBounds: RectBounds?,
@@ -401,6 +414,7 @@ internal class HandyCompactBarSkin(
                 hits(pauseBounds) -> TapTarget.PAUSE
                 hits(sendBounds) -> TapTarget.SEND
                 hits(stopBounds) -> TapTarget.STOP
+                hits(recordAgainBounds) -> TapTarget.RECORD_AGAIN
                 hits(enterBounds) -> TapTarget.ENTER
                 hits(abortBounds) -> TapTarget.ABORT
                 meterColBounds != null && mappedX >= 0f && mappedX <= (meterColBounds.right + slop) &&
@@ -424,9 +438,11 @@ internal class HandyCompactBarSkin(
         pauseBtn.visibility = View.GONE
         sendBtnContainer.visibility = View.GONE
         stopBtn.visibility = View.GONE
+        workSpinnerSlot.visibility = View.VISIBLE
         workSpinner.visibility = View.VISIBLE
-        workLabel.visibility = View.VISIBLE
+        workLabel.visibility = View.GONE
         workLabel.text = context.getString(labelRes)
+        recordAgainBtn.visibility = View.VISIBLE
         enterBtn.visibility = View.VISIBLE
         updateEnterButtonStyle()
         abortBtn.visibility = View.VISIBLE
@@ -436,11 +452,13 @@ internal class HandyCompactBarSkin(
 
     private fun showSingleCircleIcon(resId: Int, bgColor: Int) {
         centerCol.visibility = View.GONE
+        workSpinnerSlot.visibility = View.GONE
         workSpinner.visibility = View.GONE
         workLabel.visibility = View.GONE
         pauseBtn.visibility = View.GONE
         sendBtnContainer.visibility = View.GONE
         stopBtn.visibility = View.GONE
+        recordAgainBtn.visibility = View.GONE
         enterBtn.visibility = View.GONE
         abortBtn.visibility = View.GONE
         idleIcon.visibility = View.VISIBLE

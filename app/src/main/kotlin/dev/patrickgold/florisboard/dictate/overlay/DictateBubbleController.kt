@@ -1571,6 +1571,11 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
             DictateController.togglePendingSendEnter()
         }
+        override fun startRecordingWhileTranscribing() {
+            if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
+            weStartedDictation = true
+            DictateController.startRecordingWhileTranscribing(context, DictateController.OutputTarget.OVERLAY)
+        }
         override fun cancelRecording() {
             if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
             DictateController.abortActiveOperation(context)

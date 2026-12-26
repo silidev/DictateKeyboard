@@ -46,7 +46,6 @@ class RecordingController(private val context: Context) {
     // Serializes handing [record] over — between a [swapSource] installing a new recorder and a [stop]
     // taking the current one away — so a swap that finishes after a stop can never leak a live mic.
     private val sourceLock = Any()
-    private var segmentSeq = 0
     /** The source the running capture was acquired with; the fallback when a swap cannot be routed. */
     @Volatile private var activeSource = MediaRecorder.AudioSource.MIC
     private var bufferSize = 0
@@ -105,7 +104,7 @@ class RecordingController(private val context: Context) {
         require(minBuf > 0) { "AudioRecord unavailable on this device" }
         val bufferSize = minBuf * 2
         val rec = acquire(audioSource, bufferSize) ?: error("AudioRecord failed to initialize")
-        val file = File(context.cacheDir, AUDIO_FILE_NAME)
+        val file = File(context.cacheDir, "dictate_audio_${fileSeq.incrementAndGet()}.wav")
         val out = try {
             RandomAccessFile(file, "rw").apply {
                 setLength(0)
@@ -345,7 +344,7 @@ class RecordingController(private val context: Context) {
             if (tail != null) old.setLength(WAV_HEADER_SIZE + bytes)
             old.close()
             if (bytes > 0 && base != null) {
-                val seg = File(context.cacheDir, "dictate_seg_${segmentSeq++}.wav")
+                val seg = File(context.cacheDir, "dictate_seg_${fileSeq.incrementAndGet()}.wav")
                 seg.delete()
                 if (base.renameTo(seg)) seg else null
             } else null
@@ -353,7 +352,7 @@ class RecordingController(private val context: Context) {
             null
         }
         // Reopen a fresh WAV (the base name is now free after the rename) for the continuing recording.
-        val file = File(context.cacheDir, AUDIO_FILE_NAME)
+        val file = File(context.cacheDir, "dictate_audio_${fileSeq.incrementAndGet()}.wav")
         raf = try {
             RandomAccessFile(file, "rw").apply {
                 setLength(0)
@@ -453,7 +452,7 @@ class RecordingController(private val context: Context) {
         AudioWav.header(SAMPLE_RATE, CHANNELS, BITS_PER_SAMPLE, dataLen)
 
     companion object {
-        private const val AUDIO_FILE_NAME = "dictate_audio.wav"
+        private val fileSeq = java.util.concurrent.atomic.AtomicLong()
         private const val SAMPLE_RATE = 16_000
         private const val CHANNEL = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT

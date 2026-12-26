@@ -47,6 +47,7 @@ internal interface BubbleBarActions {
     fun stopRecording()
     fun stopRecordingAndEnter()
     fun togglePendingSendEnter()
+    fun startRecordingWhileTranscribing()
     fun cancelRecording()
 }
 
