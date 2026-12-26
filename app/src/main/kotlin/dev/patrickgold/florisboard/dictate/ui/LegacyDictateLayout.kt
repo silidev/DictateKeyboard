@@ -800,7 +800,7 @@ private fun LegacyRecordRow(
                         if (recording.paused) R.string.dictate__action_resume else R.string.dictate__action_pause,
                     ),
                     modifier = sideKey,
-                    onClick = { DictateController.togglePause() },
+                    onClick = { DictateController.togglePause(context) },
                 )
             }
             else -> LegacyBackspaceKey(modifier = sideKey)

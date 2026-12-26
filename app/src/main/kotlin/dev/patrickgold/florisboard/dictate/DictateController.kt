@@ -442,6 +442,7 @@ object DictateController {
 
     private var activeSegmentSession: SegmentedSession? = null
     private val segmentedActive: Boolean get() = activeSegmentSession != null
+    private var recordingAppContext: Context? = null
     @Volatile private var segmentVad: LiveSpeechSplitter? = null  // live VAD auto-split, when enabled (Phase 2)
     private val _segmentFlushCount = MutableStateFlow(0)
     /** Monotonic count of segment cuts — the recording bar flashes the Next button on each change (#170). */
@@ -1042,8 +1043,18 @@ object DictateController {
         }
     }
 
-    /** Toggles pause/resume of the in-progress recording. No-op outside the recording state. */
-    fun togglePause() {
+    /** Returns true when pausing should flush the current segment into background transcription. */
+    internal fun shouldFlushSegmentOnPause(
+        wasPaused: Boolean,
+        longformMode: DictateLongformMode,
+    ): Boolean = !wasPaused && longformMode == DictateLongformMode.AUTO
+
+    /**
+     * Toggles pause/resume of the in-progress recording. No-op outside the recording state.
+     * When pausing while Auto-Split ([DictateLongformMode.AUTO]) is active, flushes the current
+     * segment so intermediate transcription starts immediately in the background.
+     */
+    fun togglePause(context: Context? = null) {
         val current = _state.value as? UiState.Recording ?: return
         val rec = recorder ?: return
         if (current.paused) {
@@ -1053,6 +1064,10 @@ object DictateController {
             rec.pause()
             val segment = SystemClock.elapsedRealtime() - current.startedAtMs
             _state.value = current.copy(accumulatedMs = current.accumulatedMs + segment, paused = true)
+            val appContext = context?.applicationContext ?: recordingAppContext
+            if (appContext != null && shouldFlushSegmentOnPause(wasPaused = false, prefs.dictate.longformMode.get())) {
+                flushSegment(appContext)
+            }
         }
     }
 
@@ -1770,6 +1785,7 @@ object DictateController {
         // the recorder of the start that followed it.
         if (startJob?.isCompleted == false) return
         val appContext = context.applicationContext
+        recordingAppContext = appContext
         // Before the credential check, not after: a missing key on the very first dictation is an error
         // a screen reader has to speak (#159), and the observer only hears what happens once it runs.
         ensureHapticObserver(appContext)
@@ -5816,7 +5832,7 @@ object DictateController {
                 if (change == AudioManager.AUDIOFOCUS_LOSS) {
                     // Another app permanently took focus: pause the recording so we don't fight it.
                     val current = _state.value
-                    if (current is UiState.Recording && !current.paused) togglePause()
+                    if (current is UiState.Recording && !current.paused) togglePause(context)
                 }
             }
             .build()

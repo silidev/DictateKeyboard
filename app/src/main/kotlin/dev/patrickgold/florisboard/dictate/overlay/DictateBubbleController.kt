@@ -677,7 +677,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
                 if (DictateController.segmentedRecording.value) {
                     DictateController.flushSegment(context)
                 } else {
-                    DictateController.togglePause()
+                    DictateController.togglePause(context)
                 }
             }
         }
@@ -1579,7 +1579,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             DictateController.reinsertLastDictationFromOverlay()
         }
         override fun togglePause() {
-            DictateController.togglePause()
+            DictateController.togglePause(context)
         }
         override fun flushSegment() {
             DictateController.flushSegment(context)

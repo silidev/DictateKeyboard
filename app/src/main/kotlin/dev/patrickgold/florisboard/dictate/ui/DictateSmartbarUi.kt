@@ -327,7 +327,7 @@ private fun RowScope.RecordingContent(state: DictateController.UiState.Recording
         } else {
             SnyggIconButton(
                 elementName = FlorisImeUi.SmartbarActionKey.elementName,
-                onClick = { DictateController.togglePause() },
+                onClick = { DictateController.togglePause(context) },
                 modifier = Modifier.fillMaxHeight().aspectRatio(1f),
             ) {
                 SnyggIcon(
