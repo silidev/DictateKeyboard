@@ -69,6 +69,13 @@ configure<ApplicationExtension> {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
+    val mtlProps = Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.isFile) f.inputStream().use { load(it) }
+    }
+    fun mtlProp(key: String, fallback: String = ""): String =
+        (mtlProps.getProperty(key) ?: fallback).trim().replace("\"", "")
+
     defaultConfig {
         applicationId = "net.devemperor.dictate"
         minSdk = projectMinSdk.toInt()
@@ -91,12 +98,6 @@ configure<ApplicationExtension> {
 
         buildConfigField("String", "BUILD_COMMIT_HASH", "\"${getGitCommitHash().get()}\"")
 
-        val mtlProps = Properties().apply {
-            val f = rootProject.file("local.properties")
-            if (f.isFile) f.inputStream().use { load(it) }
-        }
-        fun mtlProp(key: String, fallback: String = ""): String =
-            (mtlProps.getProperty(key) ?: fallback).trim().replace("\"", "")
         val mtlBuildTime = OffsetDateTime.now()
             .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX"))
 
