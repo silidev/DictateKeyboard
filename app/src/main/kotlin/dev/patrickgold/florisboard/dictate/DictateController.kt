@@ -225,6 +225,8 @@ object DictateController {
             val detail: String? = null,
             /** Informational (not a failure), e.g. "no speech detected" — rendered neutral, not red. */
             val neutral: Boolean = false,
+            /** Non-null when an overlay insert failed and the text was rescued to the clipboard. */
+            val rescuedText: String? = null,
         ) : UiState
         /**
          * Offer to send a recording that was interrupted because the keyboard closed mid-recording: the
@@ -2894,6 +2896,7 @@ object DictateController {
         copyToSystemClipboard(context, text)
         _state.value = UiState.Error(
             message = context.getString(R.string.dictate__error_overlay_insert_clipboard),
+            rescuedText = text,
         )
         return true
     }

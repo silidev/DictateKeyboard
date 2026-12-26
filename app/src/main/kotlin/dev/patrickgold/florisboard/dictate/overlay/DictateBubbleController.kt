@@ -173,6 +173,9 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     private var menuView: View? = null
     private var menuAdded = false
 
+    /** Persistent foreground alert shown when an overlay text insertion is refused by the target app. */
+    private val insertFailureDialog = OverlayInsertFailureDialog(service, windowManager)
+
     private var currentDesign = DictateFloatingButtonDesign.PILL
     private var sizeScale = DictateFloatingButtonSize.MEDIUM.scale
     private var accentColor = 0xFF30B7E6.toInt()
@@ -405,6 +408,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
                 // same reason it beats everything else: "nothing over this app" has to mean every window
                 // we own, and a menu left standing would be the one that stayed (#392).
                 if (!screenOn || !appAllowed) hidePromptMenu()
+                insertFailureDialog.setScreenOn(screenOn)
                 // A dictation that starts while the check or the error mark is still up takes over at once
                 // (#502). The flash only says how the last one ended, and someone who taps again is already
                 // past it. Left standing, it swallowed this Recording: the pill opened only when the flash
@@ -450,6 +454,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         cancelDim()
         snapAnim?.cancel()
         hidePromptMenu()
+        insertFailureDialog.dismiss()
         hide()
         skin?.destroy()
         service.stopMicForeground()
@@ -474,6 +479,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             }
             windowManager.addView(view, lp)
             added = true
+            insertFailureDialog.bringToFront()
         }
     }
 
@@ -2304,7 +2310,12 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
      */
     private fun reportTerminalState(state: DictateController.UiState, wasShown: Boolean, keyboardShown: Boolean) {
         when (state) {
-            is DictateController.UiState.Error -> if (
+            is DictateController.UiState.Error -> if (state.rescuedText != null) {
+                weStartedDictation = false
+                insertFailureDialog.show(state.message, state.rescuedText)
+                if (!state.neutral) holdVisual(ERROR_HOLD_MS, BubbleFlashKind.ERROR)
+                DictateController.clearError()
+            } else if (
                 BubbleVisibility.reportsEnd(state, prevState, weStartedDictation, wasShown, keyboardShown)
             ) {
                 weStartedDictation = false

@@ -2103,6 +2103,10 @@
     <string name="dictate__error_rewording_default_model" comment="Rewording error detail: the failing model was the built-in default of the provider preset, because the user never chose one">%1$s is %2$s\'s built-in default model, not one you picked. Choose a rewording model under AI providers.</string>
     <string name="dictate__notice_rewording_failed" comment="Neutral notice (not a failure) shown after the raw transcript was inserted because the rewording step failed. The text is safely in the field – this only says why it was not polished. One line on the keyboard, so keep it short.">Rewording failed – raw text inserted</string>
     <string name="dictate__error_overlay_insert_clipboard" comment="Floating-button error: the app's text field didn't accept the dictation, so it was put on the clipboard to paste manually">This app wouldn\'t take the text. It\'s on your clipboard — long-press the field and paste.</string>
+    <string name="dictate__overlay_insert_failed_title" comment="Headline of the persistent foreground alert when the target app refused the dictated text">Text not inserted!</string>
+    <string name="dictate__overlay_insert_failed_copy" comment="Button on the persistent insert-failure alert to copy the rescued text to the clipboard again">Copy</string>
+    <string name="dictate__overlay_insert_failed_copied" comment="Button label confirmation after tapping Copy on the persistent insert-failure alert">Copied!</string>
+    <string name="dictate__overlay_insert_failed_dismiss" comment="Button to dismiss the persistent insert-failure alert">OK</string>
 
     <!-- Dictate specific provider errors (roadmap 1.12). Kept short to fit the Smartbar; tap shows the full provider detail. -->
     <string name="dictate__error_invalid_api_key" comment="Short error: the API key is missing, wrong or rejected">Check your API key</string>

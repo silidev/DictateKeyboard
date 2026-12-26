@@ -1307,6 +1307,10 @@
     <string name="dictate__error_rewording_default_model">%1$s ist das eingebaute Standardmodell von %2$s, nicht deine Wahl. Wähle unter KI-Anbieter ein Modell für die Umformulierung.</string>
     <string name="dictate__notice_rewording_failed">Umformulierung fehlgeschlagen – Rohtext eingefügt</string>
     <string name="dictate__error_overlay_insert_clipboard">Diese App hat den Text nicht angenommen. Er liegt in der Zwischenablage — Feld gedrückt halten und einfügen.</string>
+    <string name="dictate__overlay_insert_failed_title">Text nicht eingefügt!</string>
+    <string name="dictate__overlay_insert_failed_copy">Kopieren</string>
+    <string name="dictate__overlay_insert_failed_copied">Kopiert!</string>
+    <string name="dictate__overlay_insert_failed_dismiss">OK</string>
     <string name="dictate__error_invalid_api_key">Überprüfe deinen API-Schlüssel</string>
     <string name="dictate__error_quota_exceeded">Kontingent oder Limit erreicht</string>
     <string name="dictate__error_content_size_limit">Aufnahme zu lang oder zu groß</string>
