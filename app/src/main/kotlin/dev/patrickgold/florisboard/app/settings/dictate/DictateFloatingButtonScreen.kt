@@ -23,6 +23,7 @@ import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.SmartButton
 import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.Adjust
@@ -303,6 +304,24 @@ fun DictateFloatingButtonScreen() = FlorisScreen {
                 title = stringRes(R.string.dictate__floating_button_volume_down_flush_title),
                 summaryOn = stringRes(R.string.dictate__floating_button_volume_down_flush_summary),
                 summaryOff = stringRes(R.string.dictate__floating_button_volume_down_flush_summary),
+            )
+
+            SwitchPreference(
+                prefs.dictate.floatingButtonVolumeDownDoubleStopEnter,
+                icon = Icons.AutoMirrored.Filled.VolumeDown,
+                modifier = Modifier.settingsSearchAnchor("dictate__floating_button_volume_down_double_stop_title"),
+                title = stringRes(R.string.dictate__floating_button_volume_down_double_stop_title),
+                summaryOn = stringRes(R.string.dictate__floating_button_volume_down_double_stop_summary),
+                summaryOff = stringRes(R.string.dictate__floating_button_volume_down_double_stop_summary),
+            )
+
+            SwitchPreference(
+                prefs.dictate.floatingButtonVolumeUpStop,
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                modifier = Modifier.settingsSearchAnchor("dictate__floating_button_volume_up_stop_title"),
+                title = stringRes(R.string.dictate__floating_button_volume_up_stop_title),
+                summaryOn = stringRes(R.string.dictate__floating_button_volume_up_stop_summary),
+                summaryOff = stringRes(R.string.dictate__floating_button_volume_up_stop_summary),
             )
 
             SwitchPreference(

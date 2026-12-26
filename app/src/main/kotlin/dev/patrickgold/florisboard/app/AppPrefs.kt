@@ -604,6 +604,16 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "dictate__floating_button_volume_down_flush_segment",
             default = true,
         )
+        // Double-press Volume Down during an active recording to stop and auto-send (Enter).
+        val floatingButtonVolumeDownDoubleStopEnter = boolean(
+            key = "dictate__floating_button_volume_down_double_stop_enter",
+            default = true,
+        )
+        // Press Volume Up during an active recording to stop and transcribe without changing volume.
+        val floatingButtonVolumeUpStop = boolean(
+            key = "dictate__floating_button_volume_up_stop",
+            default = true,
+        )
         // Light back-and-forth wrist flick during an active recording to transcribe the current segment.
         val floatingButtonShakeFlushSegment = boolean(
             key = "dictate__floating_button_shake_flush_segment",
