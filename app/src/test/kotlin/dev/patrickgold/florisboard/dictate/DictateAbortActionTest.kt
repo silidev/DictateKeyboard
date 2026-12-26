@@ -47,4 +47,10 @@ class DictateAbortActionTest {
             DictateController.resolveAbortAction(UiState.Error(message = "err")),
         )
     }
+
+    @Test
+    fun `cancelled segmented session does not commit result`() {
+        assertEquals(false, DictateController.shouldCommitSegmentedResult(cancelled = true))
+        assertEquals(true, DictateController.shouldCommitSegmentedResult(cancelled = false))
+    }
 }

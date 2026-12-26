@@ -2886,6 +2886,10 @@ object DictateController {
             // either (issue #277) — a swallowed write finished as Idle, i.e. a green check.
             val insertFailed = !landed && outputTarget == OutputTarget.OVERLAY && outputText.isNotEmpty()
             if (insertFailed) {
+                if (!isDetached() && !kotlin.coroutines.coroutineContext.isActive) {
+                    recordHistory(appContext, outputText, originalForHistory, recordedSeconds, capture, reworded = isLive)
+                    return
+                }
                 if (isDetached()) {
                     copyToSystemClipboard(appContext, outputText)
                     Toast.makeText(appContext, R.string.dictate__error_overlay_insert_clipboard, Toast.LENGTH_SHORT).show()
@@ -2940,6 +2944,7 @@ object DictateController {
                 }
                 recordHistory(appContext, outputText, originalForHistory, recordedSeconds, capture, reworded = isLive)
                 if (!isDetached()) discardRetainedAudio()
+                if (!isDetached() && !kotlin.coroutines.coroutineContext.isActive) return
                 if (isDetached()) {
                     copyToSystemClipboard(appContext, outputText)
                     Toast.makeText(appContext, R.string.dictate__error_overlay_insert_clipboard, Toast.LENGTH_SHORT).show()
@@ -3608,6 +3613,9 @@ object DictateController {
         else -> AbortAction.CANCEL_OR_DISCARD_RECORDING
     }
 
+    /** Cancelled segmented dictations keep history but never attempt field insertion or failure alerts. */
+    internal fun shouldCommitSegmentedResult(cancelled: Boolean): Boolean = !cancelled
+
     /**
      * Aborts whichever operation is currently active from an overlay abort button:
      * stops an in-flight transcription (keeping the recording for resend/history),
@@ -3823,6 +3831,21 @@ object DictateController {
                     keepUnansweredLongform(appContext, mergedWav, recordedSeconds, configured, language, source, abandoned, failureKind)
                     return
                 }
+                mergedWav?.delete()
+                if (!session.detached) _state.value = UiState.Idle
+                return
+            }
+            if (!shouldCommitSegmentedResult(session.cancelled)) {
+                runCatching { sink(appContext).clearDictationPreview(session.shown.toString()) }
+                session.shown.setLength(0)
+                val cancelledCapture = HistoryCapture(
+                    audioFile = mergedWav,
+                    engine = fallbackEngine?.let { configured.fellBackTo(it, partly = partlyAsConfigured) } ?: configured,
+                    language = language,
+                    source = source,
+                    forceAudio = incomplete,
+                )
+                recordHistory(appContext, assembled, assembled, recordedSeconds, cancelledCapture, reworded = false)
                 mergedWav?.delete()
                 if (!session.detached) _state.value = UiState.Idle
                 return
