@@ -14,6 +14,8 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -174,7 +176,13 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     private var menuAdded = false
 
     /** Persistent foreground alert shown when an overlay text insertion is refused by the target app. */
-    private val insertFailureDialog = OverlayInsertFailureDialog(service, windowManager)
+    private val insertFailureDialog = OverlayInsertFailureDialog(
+        service,
+        windowManager,
+        onInsertOnNextFocus = ::armInsertOnNextFocus,
+    )
+    private val pendingFocusInsert = PendingFocusInsert()
+    private var pendingFocusTimeoutJob: Job? = null
 
     private var currentDesign = DictateFloatingButtonDesign.PILL
     private var sizeScale = DictateFloatingButtonSize.MEDIUM.scale
@@ -319,6 +327,19 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             }
         }
         scope.launch {
+            DictateAccessibilityService.editableFocused.collect { focused ->
+                skin?.onEditableFocusChanged(focused)
+            }
+        }
+        scope.launch {
+            combine(
+                DictateAccessibilityService.editableFocused,
+                DictateAccessibilityService.editableFocusSeq,
+            ) { focused, seq -> focused to seq }.collect { (focused, seq) ->
+                handlePendingFocusInsert(focused, seq)
+            }
+        }
+        scope.launch {
             combine(
                 DictateController.state,
                 DictateController.segmentedRecording,
@@ -448,6 +469,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
 
     /** Tears everything down: stops observing, removes the window and drops the foreground state. */
     fun destroy() {
+        cancelPendingFocusInsert()
         scope.cancel()
         shakeDetector.stop()
         stopTicker()
@@ -1598,6 +1620,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         )
         newSkin.onPendingSendEnterChanged(DictateController.pendingSendEnter.value)
         newSkin.onAutoSplitChanged(prefs.dictate.longformMode.get() == DictateLongformMode.AUTO)
+        newSkin.onEditableFocusChanged(DictateAccessibilityService.editableFocused.value)
         skin = newSkin
         // Before the first layout pass: a pill built for the right edge has to be mirrored already when it
         // is measured, or its first frame is the unmirrored one. Pushed straight at the skin rather than
@@ -2288,11 +2311,68 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
      * been given one.
      */
     private inline fun startingDictation(start: () -> Unit) {
+        cancelPendingFocusInsert()
         if (DictateController.canStartRecording()) {
             service.startMicForeground()
             weStartedDictation = true
         }
         start()
+    }
+
+    private fun armInsertOnNextFocus(text: String) {
+        cancelPendingFocusInsert()
+        pendingFocusInsert.arm(
+            text = text,
+            nowMs = SystemClock.uptimeMillis(),
+            currentFocusSeq = DictateAccessibilityService.editableFocusSeq.value,
+        )
+        Toast.makeText(context, R.string.dictate__overlay_insert_next_armed, Toast.LENGTH_SHORT).show()
+        pendingFocusTimeoutJob = scope.launch {
+            delay(PendingFocusInsert.DEFAULT_TIMEOUT_MS + 50L)
+            val expired = pendingFocusInsert.checkExpired(SystemClock.uptimeMillis())
+            if (expired != null) onPendingFocusInsertExpired(expired)
+        }
+    }
+
+    private fun handlePendingFocusInsert(focused: Boolean, seq: Long) {
+        when (val action = pendingFocusInsert.onFocusUpdate(focused, seq, SystemClock.uptimeMillis())) {
+            PendingFocusInsert.Action.None -> Unit
+            is PendingFocusInsert.Action.Expired -> {
+                cancelPendingFocusInsert()
+                onPendingFocusInsertExpired(action.text)
+            }
+            is PendingFocusInsert.Action.Insert -> {
+                cancelPendingFocusInsert()
+                scope.launch {
+                    delay(150L)
+                    val ok = DictateAccessibilityService.injectText(action.text, verify = true)
+                    if (ok) {
+                        holdVisual(SUCCESS_HOLD_MS, BubbleFlashKind.SUCCESS)
+                        Toast.makeText(context, R.string.dictate__overlay_insert_next_done, Toast.LENGTH_SHORT).show()
+                    } else {
+                        insertFailureDialog.show(
+                            context.getString(R.string.dictate__overlay_insert_next_failed),
+                            action.text,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun onPendingFocusInsertExpired(text: String) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        if (clipboard != null) {
+            val copied = runCatching { clipboard.setPrimaryClip(ClipData.newPlainText("Dictate", text)) }
+            if (copied.isSuccess) DictateAccessibilityService.lastClipText = text
+        }
+        Toast.makeText(context, R.string.dictate__overlay_insert_next_expired, Toast.LENGTH_LONG).show()
+    }
+
+    private fun cancelPendingFocusInsert() {
+        pendingFocusTimeoutJob?.cancel()
+        pendingFocusTimeoutJob = null
+        pendingFocusInsert.cancel()
     }
 
     // --- State → visuals -------------------------------------------------------------------------

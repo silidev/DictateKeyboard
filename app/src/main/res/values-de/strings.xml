@@ -1311,6 +1311,11 @@
     <string name="dictate__overlay_insert_failed_copy">Kopieren</string>
     <string name="dictate__overlay_insert_failed_copied">Kopiert!</string>
     <string name="dictate__overlay_insert_failed_dismiss">OK</string>
+    <string name="dictate__overlay_insert_failed_insert_next">In nächstes Feld einfügen</string>
+    <string name="dictate__overlay_insert_next_armed">Tippe ins Zielfeld zum Einfügen (20 s)</string>
+    <string name="dictate__overlay_insert_next_done">Text eingefügt</string>
+    <string name="dictate__overlay_insert_next_expired">Zeit abgelaufen – Text in der Zwischenablage</string>
+    <string name="dictate__overlay_insert_next_failed">Einfügen in dieses Feld hat erneut nicht geklappt. Kopiere den Text oder probiere ein anderes Feld.</string>
     <string name="dictate__error_invalid_api_key">Überprüfe deinen API-Schlüssel</string>
     <string name="dictate__error_quota_exceeded">Kontingent oder Limit erreicht</string>
     <string name="dictate__error_content_size_limit">Aufnahme zu lang oder zu groß</string>

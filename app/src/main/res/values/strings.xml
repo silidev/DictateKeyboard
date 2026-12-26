@@ -2107,6 +2107,11 @@
     <string name="dictate__overlay_insert_failed_copy" comment="Button on the persistent insert-failure alert to copy the rescued text to the clipboard again">Copy</string>
     <string name="dictate__overlay_insert_failed_copied" comment="Button label confirmation after tapping Copy on the persistent insert-failure alert">Copied!</string>
     <string name="dictate__overlay_insert_failed_dismiss" comment="Button to dismiss the persistent insert-failure alert">OK</string>
+    <string name="dictate__overlay_insert_failed_insert_next" comment="Button on the persistent insert-failure alert to insert the rescued text into the next focused text field">Insert on next field</string>
+    <string name="dictate__overlay_insert_next_armed" comment="Toast shown after arming insert-on-next-field">Tap a text field to insert (20 s)</string>
+    <string name="dictate__overlay_insert_next_done" comment="Toast shown after deferred insert succeeds">Text inserted</string>
+    <string name="dictate__overlay_insert_next_expired" comment="Toast shown when the 20 s insert-on-next-field window expires">Timed out — text copied to clipboard</string>
+    <string name="dictate__overlay_insert_next_failed" comment="Message shown if deferred insert into the newly focused field fails again">Still could not insert into that field. Copy the text below or try another field.</string>
 
     <!-- Dictate specific provider errors (roadmap 1.12). Kept short to fit the Smartbar; tap shows the full provider detail. -->
     <string name="dictate__error_invalid_api_key" comment="Short error: the API key is missing, wrong or rejected">Check your API key</string>

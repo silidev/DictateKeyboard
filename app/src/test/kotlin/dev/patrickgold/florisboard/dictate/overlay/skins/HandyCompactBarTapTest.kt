@@ -160,4 +160,18 @@ class HandyCompactBarTapTest {
         assertEquals(EnterButtonIcon.ENTER, HandyCompactBarSkin.enterIconFor(false))
         assertEquals(EnterButtonIcon.ENTER_OFF, HandyCompactBarSkin.enterIconFor(true))
     }
+
+    @Test
+    fun `focus warning only triggers while recording without editable focus`() {
+        assertEquals(false, HandyCompactBarSkin.shouldWarnNoFocus(isRecording = false, editableFocused = false))
+        assertEquals(false, HandyCompactBarSkin.shouldWarnNoFocus(isRecording = false, editableFocused = true))
+        assertEquals(false, HandyCompactBarSkin.shouldWarnNoFocus(isRecording = true, editableFocused = true))
+        assertEquals(true, HandyCompactBarSkin.shouldWarnNoFocus(isRecording = true, editableFocused = false))
+    }
+
+    @Test
+    fun `timer text adds warning prefix when focus is missing`() {
+        assertEquals("0:05", HandyCompactBarSkin.formatTimerText(5_000L, warnNoFocus = false))
+        assertEquals("\u26A0 0:05", HandyCompactBarSkin.formatTimerText(5_000L, warnNoFocus = true))
+    }
 }

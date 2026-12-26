@@ -81,6 +81,8 @@ internal class HandyCompactBarSkin(
     private var segmented = false
     private var inFlightSegments = 0
     private var pendingSendEnter = false
+    private var editableFocused = true
+    private var lastElapsedMs = 0L
     private var displayedSecond = -1L
     private var spinAnim: ValueAnimator? = null
     private var partialSpinAnim: ValueAnimator? = null
@@ -289,9 +291,10 @@ internal class HandyCompactBarSkin(
                 }
                 if (state.accumulatedMs == 0L && !state.paused) {
                     meterView.reset()
-                    timerText.text = formatElapsed(0)
+                    lastElapsedMs = 0L
                     displayedSecond = 0L
                 }
+                refreshTimerDisplay()
                 updateBarSize(maxBarWidth)
             }
             is DictateController.UiState.Transcribing -> showWorking(R.string.dictate__overlay_transcribing)
@@ -320,10 +323,11 @@ internal class HandyCompactBarSkin(
 
     override fun onRecordingTick(level: Float, elapsedMs: Long) {
         meterView.push(level)
+        lastElapsedMs = elapsedMs
         val sec = elapsedMs / 1000L
         if (sec != displayedSecond) {
             displayedSecond = sec
-            timerText.text = formatElapsed(elapsedMs)
+            refreshTimerDisplay()
         }
     }
 
@@ -344,6 +348,21 @@ internal class HandyCompactBarSkin(
 
     override fun onAutoSplitChanged(enabled: Boolean) {
         autoSplitBadge.visibility = if (enabled) View.VISIBLE else View.GONE
+    }
+
+    override fun onEditableFocusChanged(focused: Boolean) {
+        if (editableFocused == focused) return
+        editableFocused = focused
+        if (mode == Mode.RECORDING) {
+            applyBarStyle(active = true)
+            refreshTimerDisplay()
+        }
+    }
+
+    private fun refreshTimerDisplay() {
+        val warn = shouldWarnNoFocus(mode == Mode.RECORDING, editableFocused)
+        timerText.text = formatTimerText(lastElapsedMs, warn)
+        timerText.setTextColor(if (warn) pausedAmberColor else mutedTextColor)
     }
 
     override fun onTapAt(localX: Float, localY: Float): Boolean {
@@ -391,6 +410,17 @@ internal class HandyCompactBarSkin(
     internal enum class EnterButtonIcon { ENTER, ENTER_OFF }
 
     companion object {
+        internal fun shouldWarnNoFocus(isRecording: Boolean, editableFocused: Boolean): Boolean =
+            isRecording && !editableFocused
+
+        internal fun formatElapsed(ms: Long): String {
+            val totalSec = (ms / 1000).toInt()
+            return "%d:%02d".format(totalSec / 60, totalSec % 60)
+        }
+
+        internal fun formatTimerText(elapsedMs: Long, warnNoFocus: Boolean): String =
+            if (warnNoFocus) "\u26A0 ${formatElapsed(elapsedMs)}" else formatElapsed(elapsedMs)
+
         internal fun enterIconFor(pendingSendEnter: Boolean): EnterButtonIcon =
             if (pendingSendEnter) EnterButtonIcon.ENTER_OFF else EnterButtonIcon.ENTER
         internal fun resolveTap(
@@ -469,8 +499,12 @@ internal class HandyCompactBarSkin(
 
     private fun applyBarStyle(active: Boolean, circleColor: Int = host.accentColor) {
         if (active) {
+            val warn = shouldWarnNoFocus(mode == Mode.RECORDING, editableFocused)
             bg.setColor(surfaceColor)
-            bg.setStroke(host.dp(1).coerceAtLeast(1), borderColor)
+            bg.setStroke(
+                if (warn) host.dp(2).coerceAtLeast(2) else host.dp(1).coerceAtLeast(1),
+                if (warn) pausedAmberColor else borderColor,
+            )
             barRow.setPadding(horizontalPad, 0, horizontalPad, 0)
         } else {
             bg.setColor(circleColor)
@@ -555,11 +589,6 @@ internal class HandyCompactBarSkin(
         partialSpinAnim = null
         sendBtn.rotation = 0f
         sendBtn.setImageResource(R.drawable.ic_dictate_overlay_transcribe)
-    }
-
-    private fun formatElapsed(ms: Long): String {
-        val totalSec = (ms / 1000).toInt()
-        return "%d:%02d".format(totalSec / 60, totalSec % 60)
     }
 
     /** Horizontal dB level meter with peak-hold indicator matching HandyASR's RecordingOverlay. */

@@ -136,9 +136,9 @@ class DictateAccessibilityService : AccessibilityService() {
      * overwrite this state. These event types are not emitted for every typed character, unlike selection
      * changes, so the immediate IPC is both safe and necessary for a responsive overlay.
      */
-    private fun updateEditableFocusImmediately() {
+    private fun updateEditableFocusImmediately(userTriggered: Boolean = false) {
         mainHandler.removeCallbacks(focusUpdateRunnable)
-        updateEditableFocus()
+        updateEditableFocus(userTriggered)
     }
 
     override fun onServiceConnected() {
@@ -206,7 +206,7 @@ class DictateAccessibilityService : AccessibilityService() {
             // transition on top of the accessibility framework's notification timeout (#222).
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_CLICKED,
-            -> updateEditableFocusImmediately()
+            -> updateEditableFocusImmediately(userTriggered = event.packageName?.toString() != packageName)
             // Only when the change could have moved the focus — see [windowsChangedMayMoveFocus] for the
             // burst that made the distinction necessary.
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
@@ -362,7 +362,7 @@ class DictateAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun updateEditableFocus() {
+    private fun updateEditableFocus(userTriggered: Boolean = false) {
         // Re-read the screen here too, not only from the broadcast: every path that can make the bubble
         // appear runs through this method, so a missed ACTION_SCREEN_ON heals on the next event instead of
         // hiding the button for the rest of the session (#269).
@@ -391,9 +391,13 @@ class DictateAccessibilityService : AccessibilityService() {
         val imeShown = isImeWindowShown()
         val keyboardRequired = prefs.dictate.floatingButtonShowWhen.get().keyboardRequired
         val focused = !blocked && (imeShown || (!keyboardRequired && focusedEditableNode() != null))
+        val becameFocused = focused && !_editableFocused.value
         if (_editableFocused.value != focused) {
             _editableFocused.value = focused
             flogDebug { "editable field focused = $focused" }
+        }
+        if (focused && (becameFocused || userTriggered)) {
+            _editableFocusSeq.value = _editableFocusSeq.value + 1L
         }
         if (_imeVisible.value != imeShown) {
             _imeVisible.value = imeShown
@@ -1665,6 +1669,11 @@ class DictateAccessibilityService : AccessibilityService() {
 
         /** Whether an editable text field currently holds input focus anywhere on screen. */
         val editableFocused: StateFlow<Boolean> = _editableFocused.asStateFlow()
+
+        private val _editableFocusSeq = MutableStateFlow(0L)
+
+        /** Monotonically incremented when an editable field gains or receives focus/click. */
+        val editableFocusSeq: StateFlow<Long> = _editableFocusSeq.asStateFlow()
 
         private val _dictateKeyboardActive = MutableStateFlow(false)
 

@@ -41,6 +41,7 @@ import kotlin.math.roundToInt
 internal class OverlayInsertFailureDialog(
     private val context: Context,
     private val windowManager: WindowManager,
+    private val onInsertOnNextFocus: ((String) -> Unit)? = null,
 ) {
     private data class Payload(val message: String, val rescuedText: String)
 
@@ -186,6 +187,22 @@ internal class OverlayInsertFailureDialog(
             setOnClickListener { dismiss() }
         }
 
+        val insertNextButton = TextView(context).apply {
+            text = context.getString(R.string.dictate__overlay_insert_failed_insert_next)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedRect(COLOR_INSERT_NEXT_BUTTON, dpf(10f))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            visibility = if (onInsertOnNextFocus != null) View.VISIBLE else View.GONE
+            setOnClickListener {
+                val text = payload.rescuedText
+                dismiss()
+                onInsertOnNextFocus?.invoke(text)
+            }
+        }
+
         val buttonRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -211,11 +228,18 @@ internal class OverlayInsertFailureDialog(
                 ).apply { topMargin = dp(12) },
             )
             addView(
+                insertNextButton,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(14) },
+            )
+            addView(
                 buttonRow,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(16) },
+                ).apply { topMargin = dp(10) },
             )
         }
 
@@ -307,6 +331,7 @@ internal class OverlayInsertFailureDialog(
         private const val COLOR_TEXT_BOX_BG = 0xFF101012.toInt()
         private const val COLOR_TEXT_BOX_BORDER = 0xFF3A3A3C.toInt()
         private const val COLOR_COPY_BUTTON = 0xFF2C2C2E.toInt()
+        private const val COLOR_INSERT_NEXT_BUTTON = 0xFF2E7D32.toInt()
         private const val COLOR_DISMISS_BUTTON = 0xFFD32F2F.toInt()
     }
 }
