@@ -85,12 +85,12 @@ class DictateAccessibilityService : AccessibilityService() {
     // typing in the same field. Debouncing only this noisy event removes the per-keystroke IPC flood
     // without delaying the bubble after a real focus or window change (#222).
     private val focusUpdateRunnable = Runnable { updateEditableFocus() }
-    private var lastVolumeDownAt = 0L
-    private var pendingVolumeDownFlushRunnable: Runnable? = null
+    private var lastVolumeUpAt = 0L
+    private var pendingVolumeUpStopRunnable: Runnable? = null
 
-    private fun cancelPendingVolumeDownFlush() {
-        pendingVolumeDownFlushRunnable?.let { mainHandler.removeCallbacks(it) }
-        pendingVolumeDownFlushRunnable = null
+    private fun cancelPendingVolumeUpStop() {
+        pendingVolumeUpStopRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingVolumeUpStopRunnable = null
     }
 
     private fun scheduleFocusUpdate() {
@@ -173,14 +173,14 @@ class DictateAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        cancelPendingVolumeDownFlush()
+        cancelPendingVolumeUpStop()
         clearInstance()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(focusUpdateRunnable)
-        cancelPendingVolumeDownFlush()
+        cancelPendingVolumeUpStop()
         clearInstance()
         super.onDestroy()
     }
@@ -192,8 +192,8 @@ class DictateAccessibilityService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val state = DictateController.state.value
         val now = SystemClock.uptimeMillis()
-        val isDoublePress = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
-            now - lastVolumeDownAt in 1..VOLUME_DOWN_DOUBLE_PRESS_WINDOW_MS
+        val isDoublePress = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP &&
+            now - lastVolumeUpAt in 1..VOLUME_UP_DOUBLE_PRESS_WINDOW_MS
         val action = resolveVolumeKeyAction(
             keyCode = event.keyCode,
             isActionDown = event.action == KeyEvent.ACTION_DOWN,
@@ -202,55 +202,52 @@ class DictateAccessibilityService : AccessibilityService() {
             isPaused = state is DictateController.UiState.Recording && state.paused,
             isSegmented = DictateController.segmentedRecording.value,
             volumeUpStopEnabled = prefs.dictate.floatingButtonVolumeUpStop.get(),
+            volumeUpDoubleStopEnabled = prefs.dictate.floatingButtonVolumeUpDoubleStopEnter.get(),
             volumeDownFlushEnabled = prefs.dictate.floatingButtonVolumeDownFlushSegment.get(),
-            volumeDownDoubleStopEnabled = prefs.dictate.floatingButtonVolumeDownDoubleStopEnter.get(),
             isDoublePress = isDoublePress,
         )
         return when (action) {
             VolumeKeyAction.NONE -> super.onKeyEvent(event)
             VolumeKeyAction.CONSUME_ONLY -> {
-                if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
+                if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP &&
                     event.action == KeyEvent.ACTION_DOWN &&
                     event.repeatCount == 0
                 ) {
-                    lastVolumeDownAt = now
+                    lastVolumeUpAt = now
                 }
                 true
             }
-            VolumeKeyAction.STOP -> {
-                cancelPendingVolumeDownFlush()
-                lastVolumeDownAt = 0L
-                bubble?.vibrateTapIfEnabled()
-                DictateController.onMicClick(this, DictateController.OutputTarget.OVERLAY)
-                true
-            }
-            VolumeKeyAction.STOP_AND_ENTER -> {
-                cancelPendingVolumeDownFlush()
-                lastVolumeDownAt = 0L
-                bubble?.vibrateTapIfEnabled()
-                DictateController.stopRecordingAndEnter(this)
-                true
-            }
-            VolumeKeyAction.FLUSH_IMMEDIATE -> {
-                cancelPendingVolumeDownFlush()
-                lastVolumeDownAt = now
+            VolumeKeyAction.FLUSH -> {
                 bubble?.vibrateTapIfEnabled()
                 DictateController.flushSegment(this)
                 true
             }
-            VolumeKeyAction.FLUSH_DELAYED -> {
-                cancelPendingVolumeDownFlush()
-                lastVolumeDownAt = now
+            VolumeKeyAction.STOP_IMMEDIATE -> {
+                cancelPendingVolumeUpStop()
+                lastVolumeUpAt = 0L
+                bubble?.vibrateTapIfEnabled()
+                DictateController.onMicClick(this, DictateController.OutputTarget.OVERLAY)
+                true
+            }
+            VolumeKeyAction.STOP_DELAYED -> {
+                cancelPendingVolumeUpStop()
+                lastVolumeUpAt = now
                 val runnable = Runnable {
-                    pendingVolumeDownFlushRunnable = null
-                    val current = DictateController.state.value
-                    if (current is DictateController.UiState.Recording && !current.paused) {
+                    pendingVolumeUpStopRunnable = null
+                    if (DictateController.state.value is DictateController.UiState.Recording) {
                         bubble?.vibrateTapIfEnabled()
-                        DictateController.flushSegment(this)
+                        DictateController.onMicClick(this, DictateController.OutputTarget.OVERLAY)
                     }
                 }
-                pendingVolumeDownFlushRunnable = runnable
-                mainHandler.postDelayed(runnable, VOLUME_DOWN_DOUBLE_PRESS_WINDOW_MS)
+                pendingVolumeUpStopRunnable = runnable
+                mainHandler.postDelayed(runnable, VOLUME_UP_DOUBLE_PRESS_WINDOW_MS)
+                true
+            }
+            VolumeKeyAction.STOP_AND_ENTER -> {
+                cancelPendingVolumeUpStop()
+                lastVolumeUpAt = 0L
+                bubble?.vibrateTapIfEnabled()
+                DictateController.stopRecordingAndEnter(this)
                 true
             }
         }
@@ -1759,14 +1756,14 @@ class DictateAccessibilityService : AccessibilityService() {
         }
         // Debounce window for focus re-checks so a typing burst triggers at most one focused-node fetch.
         private const val FOCUS_UPDATE_DEBOUNCE_MS = 150L
-        internal const val VOLUME_DOWN_DOUBLE_PRESS_WINDOW_MS = 350L
+        internal const val VOLUME_UP_DOUBLE_PRESS_WINDOW_MS = 350L
 
         internal enum class VolumeKeyAction {
             NONE,
             CONSUME_ONLY,
-            STOP,
-            FLUSH_IMMEDIATE,
-            FLUSH_DELAYED,
+            FLUSH,
+            STOP_IMMEDIATE,
+            STOP_DELAYED,
             STOP_AND_ENTER,
         }
 
@@ -1778,26 +1775,25 @@ class DictateAccessibilityService : AccessibilityService() {
             isPaused: Boolean,
             isSegmented: Boolean,
             volumeUpStopEnabled: Boolean,
+            volumeUpDoubleStopEnabled: Boolean,
             volumeDownFlushEnabled: Boolean,
-            volumeDownDoubleStopEnabled: Boolean,
             isDoublePress: Boolean,
         ): VolumeKeyAction {
             if (!isRecording) return VolumeKeyAction.NONE
             return when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> {
-                    if (!volumeUpStopEnabled) return VolumeKeyAction.NONE
-                    if (isActionDown && repeatCount == 0) VolumeKeyAction.STOP else VolumeKeyAction.CONSUME_ONLY
-                }
-                KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    val canFlush = volumeDownFlushEnabled && isSegmented && !isPaused
-                    if (!canFlush && !volumeDownDoubleStopEnabled) return VolumeKeyAction.NONE
+                    if (!volumeUpStopEnabled && !volumeUpDoubleStopEnabled) return VolumeKeyAction.NONE
                     if (!isActionDown || repeatCount != 0) return VolumeKeyAction.CONSUME_ONLY
                     when {
-                        volumeDownDoubleStopEnabled && isDoublePress -> VolumeKeyAction.STOP_AND_ENTER
-                        canFlush && volumeDownDoubleStopEnabled -> VolumeKeyAction.FLUSH_DELAYED
-                        canFlush -> VolumeKeyAction.FLUSH_IMMEDIATE
+                        volumeUpDoubleStopEnabled && isDoublePress -> VolumeKeyAction.STOP_AND_ENTER
+                        volumeUpStopEnabled && volumeUpDoubleStopEnabled -> VolumeKeyAction.STOP_DELAYED
+                        volumeUpStopEnabled -> VolumeKeyAction.STOP_IMMEDIATE
                         else -> VolumeKeyAction.CONSUME_ONLY
                     }
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    if (!volumeDownFlushEnabled || !isSegmented || isPaused) return VolumeKeyAction.NONE
+                    if (isActionDown && repeatCount == 0) VolumeKeyAction.FLUSH else VolumeKeyAction.CONSUME_ONLY
                 }
                 else -> VolumeKeyAction.NONE
             }

@@ -307,21 +307,21 @@ fun DictateFloatingButtonScreen() = FlorisScreen {
             )
 
             SwitchPreference(
-                prefs.dictate.floatingButtonVolumeDownDoubleStopEnter,
-                icon = Icons.AutoMirrored.Filled.VolumeDown,
-                modifier = Modifier.settingsSearchAnchor("dictate__floating_button_volume_down_double_stop_title"),
-                title = stringRes(R.string.dictate__floating_button_volume_down_double_stop_title),
-                summaryOn = stringRes(R.string.dictate__floating_button_volume_down_double_stop_summary),
-                summaryOff = stringRes(R.string.dictate__floating_button_volume_down_double_stop_summary),
-            )
-
-            SwitchPreference(
                 prefs.dictate.floatingButtonVolumeUpStop,
                 icon = Icons.AutoMirrored.Filled.VolumeUp,
                 modifier = Modifier.settingsSearchAnchor("dictate__floating_button_volume_up_stop_title"),
                 title = stringRes(R.string.dictate__floating_button_volume_up_stop_title),
                 summaryOn = stringRes(R.string.dictate__floating_button_volume_up_stop_summary),
                 summaryOff = stringRes(R.string.dictate__floating_button_volume_up_stop_summary),
+            )
+
+            SwitchPreference(
+                prefs.dictate.floatingButtonVolumeUpDoubleStopEnter,
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                modifier = Modifier.settingsSearchAnchor("dictate__floating_button_volume_up_double_stop_title"),
+                title = stringRes(R.string.dictate__floating_button_volume_up_double_stop_title),
+                summaryOn = stringRes(R.string.dictate__floating_button_volume_up_double_stop_summary),
+                summaryOff = stringRes(R.string.dictate__floating_button_volume_up_double_stop_summary),
             )
 
             SwitchPreference(

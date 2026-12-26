@@ -18,132 +18,102 @@ import kotlin.test.assertEquals
 
 class DictateVolumeKeyActionTest {
     @Test
-    fun `volume up stops recording when enabled`() {
+    fun `volume down flushes immediately when segmented and unpaused`() {
         assertEquals(
-            VolumeKeyAction.STOP,
+            VolumeKeyAction.FLUSH,
             resolveVolumeKeyAction(
-                keyCode = KeyEvent.KEYCODE_VOLUME_UP,
+                keyCode = KeyEvent.KEYCODE_VOLUME_DOWN,
                 isActionDown = true,
                 repeatCount = 0,
                 isRecording = true,
                 isPaused = false,
-                isSegmented = false,
-                volumeUpStopEnabled = true,
-                volumeDownFlushEnabled = true,
-                volumeDownDoubleStopEnabled = true,
-                isDoublePress = false,
-            ),
-        )
-        assertEquals(
-            VolumeKeyAction.STOP,
-            resolveVolumeKeyAction(
-                keyCode = KeyEvent.KEYCODE_VOLUME_UP,
-                isActionDown = true,
-                repeatCount = 0,
-                isRecording = true,
-                isPaused = true,
                 isSegmented = true,
                 volumeUpStopEnabled = true,
+                volumeUpDoubleStopEnabled = true,
                 volumeDownFlushEnabled = true,
-                volumeDownDoubleStopEnabled = true,
-                isDoublePress = false,
-            ),
-        )
-        assertEquals(
-            VolumeKeyAction.CONSUME_ONLY,
-            resolveVolumeKeyAction(
-                keyCode = KeyEvent.KEYCODE_VOLUME_UP,
-                isActionDown = false,
-                repeatCount = 0,
-                isRecording = true,
-                isPaused = false,
-                isSegmented = false,
-                volumeUpStopEnabled = true,
-                volumeDownFlushEnabled = true,
-                volumeDownDoubleStopEnabled = true,
                 isDoublePress = false,
             ),
         )
         assertEquals(
             VolumeKeyAction.NONE,
             resolveVolumeKeyAction(
+                keyCode = KeyEvent.KEYCODE_VOLUME_DOWN,
+                isActionDown = true,
+                repeatCount = 0,
+                isRecording = true,
+                isPaused = true,
+                isSegmented = true,
+                volumeUpStopEnabled = true,
+                volumeUpDoubleStopEnabled = true,
+                volumeDownFlushEnabled = true,
+                isDoublePress = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `volume up delays single stop when double press stop is enabled`() {
+        assertEquals(
+            VolumeKeyAction.STOP_DELAYED,
+            resolveVolumeKeyAction(
                 keyCode = KeyEvent.KEYCODE_VOLUME_UP,
                 isActionDown = true,
                 repeatCount = 0,
                 isRecording = true,
                 isPaused = false,
                 isSegmented = false,
-                volumeUpStopEnabled = false,
+                volumeUpStopEnabled = true,
+                volumeUpDoubleStopEnabled = true,
                 volumeDownFlushEnabled = true,
-                volumeDownDoubleStopEnabled = true,
+                isDoublePress = false,
+            ),
+        )
+        assertEquals(
+            VolumeKeyAction.STOP_IMMEDIATE,
+            resolveVolumeKeyAction(
+                keyCode = KeyEvent.KEYCODE_VOLUME_UP,
+                isActionDown = true,
+                repeatCount = 0,
+                isRecording = true,
+                isPaused = true,
+                isSegmented = true,
+                volumeUpStopEnabled = true,
+                volumeUpDoubleStopEnabled = false,
+                volumeDownFlushEnabled = true,
                 isDoublePress = false,
             ),
         )
     }
 
     @Test
-    fun `volume down delays flush when double press stop is enabled`() {
-        assertEquals(
-            VolumeKeyAction.FLUSH_DELAYED,
-            resolveVolumeKeyAction(
-                keyCode = KeyEvent.KEYCODE_VOLUME_DOWN,
-                isActionDown = true,
-                repeatCount = 0,
-                isRecording = true,
-                isPaused = false,
-                isSegmented = true,
-                volumeUpStopEnabled = true,
-                volumeDownFlushEnabled = true,
-                volumeDownDoubleStopEnabled = true,
-                isDoublePress = false,
-            ),
-        )
-        assertEquals(
-            VolumeKeyAction.FLUSH_IMMEDIATE,
-            resolveVolumeKeyAction(
-                keyCode = KeyEvent.KEYCODE_VOLUME_DOWN,
-                isActionDown = true,
-                repeatCount = 0,
-                isRecording = true,
-                isPaused = false,
-                isSegmented = true,
-                volumeUpStopEnabled = true,
-                volumeDownFlushEnabled = true,
-                volumeDownDoubleStopEnabled = false,
-                isDoublePress = false,
-            ),
-        )
-    }
-
-    @Test
-    fun `volume down double press stops and enters even when paused or not segmented`() {
+    fun `volume up double press stops and enters even when paused or single stop disabled`() {
         assertEquals(
             VolumeKeyAction.STOP_AND_ENTER,
             resolveVolumeKeyAction(
-                keyCode = KeyEvent.KEYCODE_VOLUME_DOWN,
+                keyCode = KeyEvent.KEYCODE_VOLUME_UP,
                 isActionDown = true,
                 repeatCount = 0,
                 isRecording = true,
                 isPaused = true,
                 isSegmented = false,
-                volumeUpStopEnabled = true,
-                volumeDownFlushEnabled = false,
-                volumeDownDoubleStopEnabled = true,
+                volumeUpStopEnabled = false,
+                volumeUpDoubleStopEnabled = true,
+                volumeDownFlushEnabled = true,
                 isDoublePress = true,
             ),
         )
         assertEquals(
             VolumeKeyAction.CONSUME_ONLY,
             resolveVolumeKeyAction(
-                keyCode = KeyEvent.KEYCODE_VOLUME_DOWN,
+                keyCode = KeyEvent.KEYCODE_VOLUME_UP,
                 isActionDown = true,
                 repeatCount = 0,
                 isRecording = true,
                 isPaused = true,
                 isSegmented = false,
-                volumeUpStopEnabled = true,
-                volumeDownFlushEnabled = false,
-                volumeDownDoubleStopEnabled = true,
+                volumeUpStopEnabled = false,
+                volumeUpDoubleStopEnabled = true,
+                volumeDownFlushEnabled = true,
                 isDoublePress = false,
             ),
         )
@@ -161,9 +131,9 @@ class DictateVolumeKeyActionTest {
                 isPaused = false,
                 isSegmented = false,
                 volumeUpStopEnabled = true,
+                volumeUpDoubleStopEnabled = true,
                 volumeDownFlushEnabled = true,
-                volumeDownDoubleStopEnabled = true,
-                isDoublePress = false,
+                isDoublePress = true,
             ),
         )
         assertEquals(
@@ -176,9 +146,9 @@ class DictateVolumeKeyActionTest {
                 isPaused = false,
                 isSegmented = true,
                 volumeUpStopEnabled = true,
+                volumeUpDoubleStopEnabled = true,
                 volumeDownFlushEnabled = true,
-                volumeDownDoubleStopEnabled = true,
-                isDoublePress = true,
+                isDoublePress = false,
             ),
         )
     }
