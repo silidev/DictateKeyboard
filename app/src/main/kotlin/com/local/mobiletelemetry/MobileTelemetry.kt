@@ -24,18 +24,17 @@ object MobileTelemetry {
     private var activeConfig: TelemetryConfig? = null
 
     fun init(context: Context, config: TelemetryConfig) {
-        val appContext = context.applicationContext
         activeConfig = config
+        if (!config.isConfigured) {
+            return
+        }
         if (!initialized.compareAndSet(false, true)) {
             return
         }
 
+        val appContext = context.applicationContext
         val queue = TelemetryQueue(appContext)
         installCrashHandler(queue, config)
-
-        if (!config.isConfigured) {
-            return
-        }
 
         executor.execute {
             val nowMs = System.currentTimeMillis()

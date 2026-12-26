@@ -100,8 +100,8 @@ configure<ApplicationExtension> {
         val mtlBuildTime = OffsetDateTime.now()
             .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX"))
 
-        buildConfigField("String", "MTL_REPO", "\"${mtlProp("mtl.repo")}\"")
-        buildConfigField("String", "MTL_TOKEN", "\"${mtlProp("mtl.token")}\"")
+        buildConfigField("String", "MTL_REPO", "\"\"")
+        buildConfigField("String", "MTL_TOKEN", "\"\"")
         buildConfigField("String", "MTL_GIT_SHA", "\"${mtlProp("mtl.gitSha", getGitCommitHash(short = true).get())}\"")
         buildConfigField("String", "MTL_BUILD_TIME", "\"$mtlBuildTime\"")
 
@@ -154,6 +154,9 @@ configure<ApplicationExtension> {
         named("debug") {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug+${getGitCommitHash(short = true).get()}"
+
+            buildConfigField("String", "MTL_REPO", "\"${mtlProp("mtl.repo")}\"")
+            buildConfigField("String", "MTL_TOKEN", "\"${mtlProp("mtl.token")}\"")
 
             isDebuggable = true
             isJniDebuggable = false
