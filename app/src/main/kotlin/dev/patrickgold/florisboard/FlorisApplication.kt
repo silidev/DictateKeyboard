@@ -26,6 +26,7 @@ import android.os.Handler
 import android.util.Log
 import androidx.core.os.UserManagerCompat
 import com.local.mobiletelemetry.MobileTelemetry
+import dev.patrickgold.florisboard.dictate.sync.DictateRemoteSync
 import com.local.mobiletelemetry.TelemetryConfig
 import dev.patrickgold.florisboard.app.FlorisPreferenceModel
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
@@ -182,6 +183,8 @@ class FlorisApplication : Application() {
             DictateLegacyMigrator.migrateDevanagariPunctuationRuleIfNeeded()
             DictateLegacyMigrator.reofferRateAndDonateIfNeeded()
             preferenceStoreLoaded.value = true
+            DictateRemoteSync.cleanupLegacyDefaultSeedsOnce(this@FlorisApplication)
+            DictateRemoteSync.init(this@FlorisApplication, scope)
             // Keep the Wear OS companion's settings snapshot fresh: re-publish whenever a watch-relevant
             // phone setting changes (#106), so the watch reflects accent/provider/key/prompt automatically.
             DictateWearPublisher.startPublishingOnChange(this@FlorisApplication, scope)

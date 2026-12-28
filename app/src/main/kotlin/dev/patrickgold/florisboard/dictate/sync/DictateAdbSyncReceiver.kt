@@ -94,6 +94,9 @@ class DictateAdbSyncReceiver : BroadcastReceiver() {
                         val deleted = PromptsDatabaseHelper.getInstance(appContext).deleteDefaultSeeds()
                         "OK:deleted=$deleted"
                     }
+                    OP_REMOTE_SYNC -> {
+                        DictateRemoteSync.syncNow(appContext, "adb-trigger").getOrThrow()
+                    }
                     else -> {
                         pendingResult.setResult(Activity.RESULT_CANCELED, "ERROR:Unknown op '$op'", null)
                         return@launch
@@ -128,6 +131,7 @@ class DictateAdbSyncReceiver : BroadcastReceiver() {
         const val OP_EXPORT_PROMPTS = "export_prompts"
         const val OP_IMPORT_PROMPTS = "import_prompts"
         const val OP_DELETE_DEFAULT_PROMPTS = "delete_default_prompts"
+        const val OP_REMOTE_SYNC = "remote_sync"
 
         private const val SYNC_DIR_NAME = "adb_sync"
         private const val DEFAULT_MAPPINGS_FILE = "mappings.tsv"

@@ -60,19 +60,8 @@ class PromptsDatabaseHelper private constructor(
                 "REQUIRES_SELECTION BOOLEAN, AUTO_APPLY BOOLEAN DEFAULT 0, REASONING_EFFORT TEXT, " +
                 "REASONING_EFFORT_CUSTOM TEXT, TRIGGER_WORD TEXT, LIBRARY_ID TEXT)"
         )
-        // Seed the example prompts for fresh installs only (existing users skip onCreate). These are
-        // the same defaults the legacy Dictate app shipped, resolved from string resources so they are
-        // localized (e.g. German) just like the original.
-        defaultSeeds().forEachIndexed { index, seed ->
-            val cv = ContentValues().apply {
-                put("POS", index)
-                put("NAME", context.getString(seed.nameRes))
-                put("PROMPT", context.getString(seed.promptRes))
-                put("REQUIRES_SELECTION", if (seed.requiresSelection) 1 else 0)
-                put("AUTO_APPLY", 0)
-            }
-            db.insert("PROMPTS", null, cv)
-        }
+        // Fork change: do not seed the 10 upstream example prompts on fresh installs.
+        // defaultSeeds() is kept so deleteDefaultSeeds() can remove unmodified legacy seeds.
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {

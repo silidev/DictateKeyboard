@@ -103,6 +103,8 @@ configure<ApplicationExtension> {
 
         buildConfigField("String", "MTL_REPO", "\"\"")
         buildConfigField("String", "MTL_TOKEN", "\"\"")
+        buildConfigField("String", "DIK_NTFY_SERVER", "\"\"")
+        buildConfigField("String", "DIK_NTFY_TOPIC", "\"\"")
         buildConfigField("String", "MTL_GIT_SHA", "\"${mtlProp("mtl.gitSha", getGitCommitHash(short = true).get())}\"")
         buildConfigField("String", "MTL_BUILD_TIME", "\"$mtlBuildTime\"")
 
@@ -158,6 +160,8 @@ configure<ApplicationExtension> {
 
             buildConfigField("String", "MTL_REPO", "\"${mtlProp("mtl.repo")}\"")
             buildConfigField("String", "MTL_TOKEN", "\"${mtlProp("mtl.token")}\"")
+            buildConfigField("String", "DIK_NTFY_SERVER", "\"${mtlProp("dik.ntfyServer")}\"")
+            buildConfigField("String", "DIK_NTFY_TOPIC", "\"${mtlProp("dik.ntfyTopic")}\"")
 
             isDebuggable = true
             isJniDebuggable = false
