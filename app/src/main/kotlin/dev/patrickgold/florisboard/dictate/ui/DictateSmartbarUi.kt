@@ -891,7 +891,7 @@ private fun RowScope.InterruptedContent(state: DictateController.UiState.Interru
         BarMessage(
             text = stringRes(
                 R.string.dictate__interrupted_recording,
-                "time" to formatElapsed(state.seconds * 1000L),
+                "time" to DictateCompactBarModel.formatElapsed(state.seconds * 1000L),
             ),
             color = rowStyle.foreground(),
             fontSize = 13.sp,

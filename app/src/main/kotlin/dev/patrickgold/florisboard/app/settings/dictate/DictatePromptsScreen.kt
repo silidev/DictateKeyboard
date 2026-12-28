@@ -192,7 +192,7 @@ fun DictatePromptsScreen(
                     syncing = true
                     DictateRemoteSync.triggerManualSync(context, scope) {
                         syncing = false
-                        reload()
+                        scope.launch { reload() }
                     }
                 },
                 icon = Icons.Default.Sync,
