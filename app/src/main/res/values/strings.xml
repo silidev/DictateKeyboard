@@ -2110,6 +2110,9 @@
     <string name="dictate__overlay_insert_failed_title" comment="Headline of the persistent foreground alert when the target app refused the dictated text">Text not inserted!</string>
     <string name="dictate__overlay_insert_failed_copy" comment="Button on the persistent insert-failure alert to copy the rescued text to the clipboard again">Copy</string>
     <string name="dictate__overlay_insert_failed_copied" comment="Button label confirmation after tapping Copy on the persistent insert-failure alert">Copied!</string>
+    <string name="dictate__sync_now" comment="Action button to trigger manual sync with HandyASR">Sync with HandyASR</string>
+    <string name="dictate__sync_done" comment="Toast shown after manual sync finishes; %1$d changes, %2$d conflicts">Sync complete (%1$d changes, %2$d conflicts)</string>
+    <string name="dictate__sync_failed" comment="Toast shown when manual sync fails; %1$s error message">Sync failed: %1$s</string>
     <string name="dictate__overlay_insert_failed_dismiss" comment="Button to dismiss the persistent insert-failure alert">OK</string>
     <string name="dictate__overlay_insert_failed_insert_next" comment="Button on the persistent insert-failure alert to insert the rescued text into the next focused text field">Insert on next field</string>
     <string name="dictate__overlay_insert_failed_screenshot_label" comment="Label above the screenshot captured when dictation started">Where you started dictating:</string>

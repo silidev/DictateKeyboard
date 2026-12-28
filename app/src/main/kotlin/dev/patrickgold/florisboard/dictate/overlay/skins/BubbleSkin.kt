@@ -49,6 +49,7 @@ internal interface BubbleBarActions {
     fun togglePendingSendEnter()
     fun startRecordingWhileTranscribing()
     fun cancelRecording()
+    fun setMinimized(minimized: Boolean)
 }
 
 /** Strategy that renders the bubble for a given design; owned by the controller. */
@@ -76,6 +77,9 @@ internal interface BubbleSkin {
 
     /** Notifies the skin when Auto-Split (DictateLongformMode.AUTO) is enabled or disabled. */
     fun onAutoSplitChanged(enabled: Boolean) {}
+
+    /** Notifies the skin when the overlay is minimized to a single restore button or restored. */
+    fun onMinimizedChanged(minimized: Boolean) {}
 
     /** Notifies the skin when editable text field focus changes. */
     fun onEditableFocusChanged(focused: Boolean) {}

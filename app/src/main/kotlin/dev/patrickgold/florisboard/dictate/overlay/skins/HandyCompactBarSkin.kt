@@ -32,6 +32,7 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.dictate.DictateController
+import dev.patrickgold.florisboard.dictate.ui.DictateCompactBarModel
 
 /**
  * HandyASR-inspired single-row compact floating bar (`1-Zeilen-Kompakt`):
@@ -70,16 +71,20 @@ internal class HandyCompactBarSkin(
     override val canvasOverhang: Int get() = (maxBarWidth - idleSize).coerceAtLeast(0)
     override val canvasWidth: Int get() = idleSize + 2 * canvasOverhang
     override val shapeWidth: Int
-        get() = when (mode) {
-            Mode.IDLE, Mode.FLASH -> idleSize
-            Mode.RECORDING -> maxBarWidth
-            Mode.WORKING -> workingBarWidth
+        get() = when {
+            minimized && (mode == Mode.RECORDING || mode == Mode.WORKING) -> idleSize
+            mode == Mode.IDLE || mode == Mode.FLASH -> idleSize
+            mode == Mode.RECORDING -> maxBarWidth
+            else -> workingBarWidth
         }
 
     private var mode = Mode.IDLE
     private var mirrored: Boolean? = null
     private var segmented = false
     private var inFlightSegments = 0
+    private var autoSplitEnabled = false
+    private var minimized = false
+    private var lastAppliedUiState: DictateController.UiState = DictateController.UiState.Idle
     private var pendingSendEnter = false
     private var editableFocused = true
     private var lastElapsedMs = 0L
@@ -261,10 +266,20 @@ internal class HandyCompactBarSkin(
     }
 
     override fun applyState(state: DictateController.UiState) {
+        lastAppliedUiState = state
         stopSpin()
         when (state) {
             is DictateController.UiState.Recording -> {
                 mode = Mode.RECORDING
+                if (state.accumulatedMs == 0L && !state.paused) {
+                    meterView.reset()
+                    lastElapsedMs = 0L
+                    displayedSecond = 0L
+                }
+                if (minimized) {
+                    showMinimizedRestoreButton()
+                    return
+                }
                 applyBarStyle(active = true)
                 idleIcon.visibility = View.GONE
                 centerCol.visibility = View.VISIBLE
@@ -273,6 +288,7 @@ internal class HandyCompactBarSkin(
                 workLabel.visibility = View.GONE
                 pauseBtn.visibility = View.VISIBLE
                 sendBtnContainer.visibility = View.VISIBLE
+                updateSendOrMinimizeButton()
                 stopBtn.visibility = View.VISIBLE
                 recordAgainBtn.visibility = View.GONE
                 enterBtn.visibility = View.GONE
@@ -281,25 +297,27 @@ internal class HandyCompactBarSkin(
                 if (state.paused) {
                     meterView.visibility = View.GONE
                     pausedLabel.visibility = View.VISIBLE
-                    pauseBtn.setImageResource(R.drawable.ic_dictate_overlay_resume)
+                    pauseBtn.setImageResource(DictateCompactBarModel.pauseIconRes(paused = true))
                     styleRoundButton(pauseBtn, pausedAmberColor, ColorUtils.setAlphaComponent(pausedAmberColor, 40))
                 } else {
                     pausedLabel.visibility = View.GONE
                     meterView.visibility = View.VISIBLE
-                    pauseBtn.setImageResource(R.drawable.ic_dictate_overlay_pause)
+                    pauseBtn.setImageResource(DictateCompactBarModel.pauseIconRes(paused = false))
                     styleRoundButton(pauseBtn, primaryTextColor, btnSurfaceColor)
-                }
-                if (state.accumulatedMs == 0L && !state.paused) {
-                    meterView.reset()
-                    lastElapsedMs = 0L
-                    displayedSecond = 0L
                 }
                 refreshTimerDisplay()
                 updateBarSize(maxBarWidth)
             }
-            is DictateController.UiState.Transcribing -> showWorking(R.string.dictate__overlay_transcribing)
-            is DictateController.UiState.Rewording -> showWorking(R.string.dictate__overlay_rewording)
+            is DictateController.UiState.Transcribing -> {
+                mode = Mode.WORKING
+                if (minimized) showMinimizedRestoreButton() else showWorking(R.string.dictate__overlay_transcribing)
+            }
+            is DictateController.UiState.Rewording -> {
+                mode = Mode.WORKING
+                if (minimized) showMinimizedRestoreButton() else showWorking(R.string.dictate__overlay_rewording)
+            }
             else -> {
+                minimized = false
                 mode = Mode.IDLE
                 stopPartialSpin()
                 applyBarStyle(active = false, circleColor = host.accentColor)
@@ -334,7 +352,7 @@ internal class HandyCompactBarSkin(
     override fun onSegmentedChanged(segmented: Boolean, inFlight: Int) {
         this.segmented = segmented
         this.inFlightSegments = inFlight
-        if (inFlight > 0) {
+        if (inFlight > 0 && !autoSplitEnabled) {
             startPartialSpin()
         } else {
             stopPartialSpin()
@@ -347,7 +365,44 @@ internal class HandyCompactBarSkin(
     }
 
     override fun onAutoSplitChanged(enabled: Boolean) {
-        autoSplitBadge.visibility = if (enabled) View.VISIBLE else View.GONE
+        autoSplitEnabled = enabled
+        updateSendOrMinimizeButton()
+    }
+
+    override fun onMinimizedChanged(minimized: Boolean) {
+        if (this.minimized == minimized) return
+        this.minimized = minimized
+        if (minimized && (mode == Mode.RECORDING || mode == Mode.WORKING)) {
+            showMinimizedRestoreButton()
+        } else {
+            applyState(lastAppliedUiState)
+        }
+    }
+
+    private fun updateSendOrMinimizeButton() {
+        if (autoSplitEnabled) {
+            stopPartialSpin()
+            sendBtn.setImageResource(R.drawable.ic_dictate_overlay_minimize)
+            sendBtn.imageTintList = ColorStateList.valueOf(primaryTextColor)
+            autoSplitBadge.visibility = View.GONE
+        } else {
+            sendBtn.setImageResource(R.drawable.ic_dictate_overlay_transcribe)
+            sendBtn.imageTintList = ColorStateList.valueOf(host.accentColor)
+            autoSplitBadge.visibility = View.GONE
+            if (inFlightSegments > 0) startPartialSpin()
+        }
+    }
+
+    private fun showMinimizedRestoreButton() {
+        stopSpin()
+        stopPartialSpin()
+        val circleColor = if (mode == Mode.RECORDING) {
+            host.color(R.color.dictate_overlay_recording)
+        } else {
+            host.accentColor
+        }
+        applyBarStyle(active = false, circleColor = circleColor)
+        showSingleCircleIcon(R.drawable.ic_dictate_overlay_restore, circleColor)
     }
 
     override fun onEditableFocusChanged(focused: Boolean) {
@@ -367,6 +422,10 @@ internal class HandyCompactBarSkin(
 
     override fun onTapAt(localX: Float, localY: Float): Boolean {
         if (mode == Mode.IDLE || mode == Mode.FLASH) return false
+        if (minimized) {
+            actions.setMinimized(false)
+            return true
+        }
         val rowW = barRow.width
         if (rowW <= 0 || shapeWidth <= 0) return true
         val mappedX = localX * (rowW.toFloat() / shapeWidth.toFloat())
@@ -392,7 +451,7 @@ internal class HandyCompactBarSkin(
             )
         ) {
             TapTarget.PAUSE -> actions.togglePause()
-            TapTarget.SEND -> actions.flushSegment()
+            TapTarget.SEND -> if (autoSplitEnabled) actions.setMinimized(true) else actions.flushSegment()
             TapTarget.STOP -> actions.stopRecording()
             TapTarget.STOP_AND_ENTER -> actions.stopRecordingAndEnter()
             TapTarget.RECORD_AGAIN -> actions.startRecordingWhileTranscribing()
@@ -413,13 +472,10 @@ internal class HandyCompactBarSkin(
         internal fun shouldWarnNoFocus(isRecording: Boolean, editableFocused: Boolean): Boolean =
             isRecording && !editableFocused
 
-        internal fun formatElapsed(ms: Long): String {
-            val totalSec = (ms / 1000).toInt()
-            return "%d:%02d".format(totalSec / 60, totalSec % 60)
-        }
+        internal fun formatElapsed(ms: Long): String = DictateCompactBarModel.formatElapsed(ms)
 
         internal fun formatTimerText(elapsedMs: Long, warnNoFocus: Boolean): String =
-            if (warnNoFocus) "\u26A0 ${formatElapsed(elapsedMs)}" else formatElapsed(elapsedMs)
+            DictateCompactBarModel.formatTimerText(elapsedMs, warnNoFocus)
 
         internal fun enterIconFor(pendingSendEnter: Boolean): EnterButtonIcon =
             if (pendingSendEnter) EnterButtonIcon.ENTER_OFF else EnterButtonIcon.ENTER
@@ -514,7 +570,7 @@ internal class HandyCompactBarSkin(
     }
 
     private fun updateBarSize(width: Int) {
-        val height = if (mode == Mode.IDLE || mode == Mode.FLASH) idleSize else barHeight
+        val height = if (minimized || mode == Mode.IDLE || mode == Mode.FLASH) idleSize else barHeight
         val lp = barRow.layoutParams
         lp.width = width
         lp.height = height
@@ -528,11 +584,7 @@ internal class HandyCompactBarSkin(
     }
 
     private fun updateEnterButtonStyle() {
-        val iconRes = when (enterIconFor(pendingSendEnter)) {
-            EnterButtonIcon.ENTER_OFF -> R.drawable.ic_dictate_overlay_enter_off
-            EnterButtonIcon.ENTER -> R.drawable.ic_dictate_overlay_enter
-        }
-        enterBtn.setImageResource(iconRes)
+        enterBtn.setImageResource(DictateCompactBarModel.enterIconRes(pendingSendEnter))
         if (pendingSendEnter) {
             styleRoundButton(enterBtn, host.accentColor, ColorUtils.setAlphaComponent(host.accentColor, 40))
         } else {

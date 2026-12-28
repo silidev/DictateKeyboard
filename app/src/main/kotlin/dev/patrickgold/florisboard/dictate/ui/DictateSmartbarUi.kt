@@ -52,6 +52,8 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.painterResource
+import dev.patrickgold.florisboard.dictate.DictateLongformMode
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
@@ -250,8 +252,14 @@ private fun RowScope.RecordingContent(state: DictateController.UiState.Recording
         }
     }
 
-    // Center: audio-reactive dot + elapsed timer.
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // Center: audio-reactive indicator + elapsed timer. Tapping stops recording and sends Enter
+    // after insertion, matching the Floating Button (`HandyCompactBarSkin`).
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.clickable(enabled = !holding) {
+            DictateCompactBarModel.stopRecordingAndEnter(context)
+        },
+    ) {
         var elapsedMs by remember { mutableLongStateOf(state.accumulatedMs) }
         // Frozen once the recording has been thrown away: nothing is being captured any more, so a timer
         // still counting up and a dot still pulsing would be showing something that is not happening.
@@ -269,12 +277,12 @@ private fun RowScope.RecordingContent(state: DictateController.UiState.Recording
         // spacer are not drawn at all — two mic-reactive things on one bar would only compete.
         if (animation != DictateRecordingAnimation.WAVE) {
             RecordingAudioDot(paused = state.paused, frozen = ptt.discarding)
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
         }
-        SnyggText(text = formatElapsed(elapsedMs))
+        SnyggText(text = DictateCompactBarModel.formatElapsed(elapsedMs))
         // Segmented mode: how many cut segments are transcribing in the background right now.
         if (segmentsInFlight > 0) {
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             SnyggIcon(imageVector = Icons.Default.Sync, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(2.dp))
             SnyggText(text = "$segmentsInFlight")
@@ -294,13 +302,16 @@ private fun RowScope.RecordingContent(state: DictateController.UiState.Recording
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight(0.5f)
-                .padding(start = 10.dp, end = 6.dp),
+                .padding(start = 10.dp, end = 6.dp)
+                .clickable(enabled = !holding) {
+                    DictateCompactBarModel.stopRecordingAndEnter(context)
+                },
         )
     }
 
-    // Right group: language chip + (in long-form mode) the "Next segment" button, otherwise the
-    // pause/resume button — left of the sticky mic. Long-form replaces pause with Next: pausing is
-    // redundant there (the Next button / auto-split already handle thought-breaks).
+    // Right group: language chip + Pause/Resume + Interim-Transcribe (when not Auto-Split), matching
+    // the Floating Button (`HandyCompactBarSkin`) via `DictateCompactBarModel`.
+    val longformMode by prefs.dictate.longformMode.collectAsState()
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (holding) {
             // Neither the chip nor pause can be reached with the finger still on the mic, so the space
@@ -309,32 +320,34 @@ private fun RowScope.RecordingContent(state: DictateController.UiState.Recording
             return@Row
         }
         LanguageChip()
-        if (segmented) {
+        SnyggIconButton(
+            elementName = FlorisImeUi.SmartbarActionKey.elementName,
+            onClick = { DictateCompactBarModel.togglePause(context) },
+            modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+        ) {
+            Icon(
+                painter = painterResource(DictateCompactBarModel.pauseIconRes(state.paused)),
+                contentDescription = stringRes(
+                    if (state.paused) R.string.dictate__action_resume else R.string.dictate__action_pause,
+                ),
+                tint = if (state.paused) Color(0xFFF59E0B) else LocalContentColor.current,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (longformMode != DictateLongformMode.AUTO && segmented) {
             SnyggIconButton(
                 elementName = FlorisImeUi.SmartbarActionKey.elementName,
-                onClick = { DictateController.flushSegment(context) },
+                onClick = { DictateCompactBarModel.flushSegment(context) },
                 modifier = Modifier
                     .fillMaxHeight()
                     .aspectRatio(1f)
                     .scale(1f + nextFlash.value * 0.35f),
             ) {
                 Icon(
-                    imageVector = Icons.Default.FastForward,
+                    painter = painterResource(R.drawable.ic_dictate_overlay_transcribe),
                     contentDescription = stringRes(R.string.dictate__action_next_segment),
-                    tint = lerp(LocalContentColor.current, accent, nextFlash.value),
-                )
-            }
-        } else {
-            SnyggIconButton(
-                elementName = FlorisImeUi.SmartbarActionKey.elementName,
-                onClick = { DictateController.togglePause(context) },
-                modifier = Modifier.fillMaxHeight().aspectRatio(1f),
-            ) {
-                SnyggIcon(
-                    imageVector = if (state.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                    contentDescription = stringRes(
-                        if (state.paused) R.string.dictate__action_resume else R.string.dictate__action_pause,
-                    ),
+                    tint = lerp(accent, LocalContentColor.current, (1f - nextFlash.value) * 0.3f),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -591,6 +604,64 @@ private fun RowScope.TranscribingContent(state: DictateController.UiState.Transc
     // Last, after the phone icon rather than before it: the icon qualifies the status word ("transcribing
     // — here"), so splitting the two with a number breaks a phrase apart. The clock belongs at the end.
     TranscribingElapsed(startedAtMs = state.startedAtMs)
+    WorkingActionButtons()
+}
+
+/**
+ * Inline controls during Transcribing / Rewording matching the Floating Button (`HandyCompactBarSkin`):
+ * Record Again (starts a new recording while background-inserting the previous transcript), Enter toggle,
+ * and Abort.
+ */
+@Composable
+private fun RowScope.WorkingActionButtons() {
+    val prefs by FlorisPreferenceStore
+    val context = LocalContext.current
+    val accent by prefs.theme.accentColor.collectAsState()
+    val pendingSendEnter by DictateController.pendingSendEnter.collectFlowAsState()
+    Spacer(modifier = Modifier.width(4.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SnyggIconButton(
+            elementName = FlorisImeUi.SmartbarActionKey.elementName,
+            onClick = {
+                DictateCompactBarModel.startRecordingWhileTranscribing(
+                    context,
+                    DictateController.OutputTarget.IME,
+                )
+            },
+            modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_dictate_overlay_mic),
+                contentDescription = stringRes(R.string.dictate__title),
+                tint = accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        SnyggIconButton(
+            elementName = FlorisImeUi.SmartbarActionKey.elementName,
+            onClick = { DictateCompactBarModel.togglePendingSendEnter() },
+            modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+        ) {
+            Icon(
+                painter = painterResource(DictateCompactBarModel.enterIconRes(pendingSendEnter)),
+                contentDescription = "Enter",
+                tint = if (pendingSendEnter) accent else LocalContentColor.current,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        SnyggIconButton(
+            elementName = FlorisImeUi.SmartbarActionKey.elementName,
+            onClick = { DictateCompactBarModel.abortActiveOperation(context) },
+            modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_dictate_overlay_close),
+                contentDescription = stringRes(R.string.dictate__action_cancel),
+                tint = RecordingRed,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }
 
 /**
@@ -648,6 +719,7 @@ private fun RowScope.RewordingContent(state: DictateController.UiState.Rewording
         autoSizeOneLineRatio = BAR_MESSAGE_ONE_LINE_RATIO,
         modifier = Modifier.weight(1f, fill = false),
     )
+    WorkingActionButtons()
 }
 
 /**
@@ -1068,9 +1140,4 @@ private fun BarMessage(
         autoSize = autoSize,
         modifier = modifier,
     )
-}
-
-private fun formatElapsed(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    return "%d:%02d".format(totalSec / 60L, totalSec % 60L)
 }

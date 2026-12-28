@@ -395,7 +395,7 @@ object DictateLegacyMigrator {
         val prefs by FlorisPreferenceStore
         val accounts = keyring ?: prefs.dictate.providerAccounts.get()
         fun transcribes(id: String): Boolean {
-            val preset = ProviderRegistry.byId(id) ?: return true
+            val preset = ProviderAccount.presetById(id) ?: return true
             return ProviderRegistry.transcribesAt(preset, accounts.getOrEmpty(id).customBaseUrl)
         }
         if (!transcribes(prefs.dictate.transcriptionProviderId.get())) {
@@ -423,7 +423,7 @@ object DictateLegacyMigrator {
                 accounts = keyring.accounts.mapValues { (_, account) ->
                     val preset = when {
                         account.isCustom -> ProviderRegistry.custom(account.customBaseUrl)
-                        else -> ProviderRegistry.byId(account.providerId)
+                        else -> account.builtInPreset
                     }
                     if (preset == null || !preset.capabilities.chat || account.chatReasoning.isNotBlank()) {
                         account

@@ -156,6 +156,6 @@ object PhoneTranscriber {
 
     private fun presetFor(account: ProviderAccount) = when {
         account.isCustom -> ProviderRegistry.custom(account.customBaseUrl, realtime = account.customRealtime)
-        else -> ProviderRegistry.byId(account.providerId) ?: ProviderRegistry.OPENAI
+        else -> account.builtInPreset ?: ProviderRegistry.OPENAI
     }
 }

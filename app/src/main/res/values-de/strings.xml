@@ -1314,6 +1314,9 @@
     <string name="dictate__overlay_insert_failed_title">Text nicht eingefügt!</string>
     <string name="dictate__overlay_insert_failed_copy">Kopieren</string>
     <string name="dictate__overlay_insert_failed_copied">Kopiert!</string>
+    <string name="dictate__sync_now">Mit HandyASR synchronisieren</string>
+    <string name="dictate__sync_done">Synchronisation fertig (%1$d Änderungen, %2$d Konflikte)</string>
+    <string name="dictate__sync_failed">Synchronisation fehlgeschlagen: %1$s</string>
     <string name="dictate__overlay_insert_failed_dismiss">OK</string>
     <string name="dictate__overlay_insert_failed_insert_next">In nächstes Feld einfügen</string>
     <string name="dictate__overlay_insert_failed_screenshot_label">Hier wurde das Diktat gestartet:</string>

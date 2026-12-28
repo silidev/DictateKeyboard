@@ -247,13 +247,7 @@ fun DictateProvidersScreen() = FlorisScreen {
             // inside that one call, so the rewording provider here is currently unused — surfaced as a
             // trailing info "i" on this row (same pattern as the Punctuation/Style prompt info).
             RewordingProviderPreference(
-                entries = buildList {
-                    ProviderRegistry.presets
-                        .filter { it.capabilities.chat }
-                        .filter { ProviderListing.isPickable(it, accounts, activeRewordingId, isInstalled) }
-                        .forEach { add(it.id to it.displayName) }
-                    customAccounts.forEach { add(it.providerId to ProviderListing.customLabel(it)) }
-                },
+                entries = ProviderListing.rewordingChoices(accounts, activeRewordingId, isInstalled),
                 showInfo = accounts.getOrEmpty(activeTranscriptionId).transcriptionViaChat,
             )
         }
@@ -283,6 +277,7 @@ fun DictateProvidersScreen() = FlorisScreen {
                 "minutes" to (cloudAccount.balanceSeconds.coerceAtLeast(0) / 60).toString(),
             )
 
+            val instancesByPreset = ProviderListing.presetInstances(accounts).groupBy { it.effectivePresetId }
             orderedPresets.forEach { preset ->
                 // Dictate Cloud has no API key to type in — it has a balance, packs and a recovery
                 // code — so its row opens its own screen instead of the credential editor.
@@ -302,12 +297,35 @@ fun DictateProvidersScreen() = FlorisScreen {
                 val account = accounts[preset.id]
                 Preference(
                     icon = providerIcon(preset.id),
-                    title = preset.displayName,
+                    title = ProviderListing.displayNameOf(preset.id, accounts),
                     summary = providerSummary(preset, account, noKey),
                     trailing = roles(preset.id),
                     onClick = { editingId = preset.id },
                 )
+                instancesByPreset[preset.id].orEmpty().forEach { instance ->
+                    Preference(
+                        icon = providerIcon(preset.id),
+                        title = ProviderListing.displayNameOf(instance.providerId, accounts),
+                        summary = providerSummary(preset, instance, noKey),
+                        trailing = roles(instance.providerId),
+                        onClick = { editingId = instance.providerId },
+                    )
+                }
             }
+            // Any secondary preset instance whose primary preset is not listed still appears here.
+            val listedPresetIds = orderedPresets.mapTo(mutableSetOf()) { it.id }
+            ProviderListing.presetInstances(accounts)
+                .filter { it.effectivePresetId !in listedPresetIds }
+                .forEach { instance ->
+                    val preset = instance.builtInPreset ?: return@forEach
+                    Preference(
+                        icon = providerIcon(preset.id),
+                        title = ProviderListing.displayNameOf(instance.providerId, accounts),
+                        summary = providerSummary(preset, instance, noKey),
+                        trailing = roles(instance.providerId),
+                        onClick = { editingId = instance.providerId },
+                    )
+                }
 
             customAccounts.forEach { account ->
                 Preference(
@@ -366,10 +384,12 @@ fun DictateProvidersScreen() = FlorisScreen {
         }
 
         editingId?.let { id ->
-            val preset = ProviderRegistry.byId(id)
+            val preset = ProviderAccount.presetById(id)
+            val currentAccount = accounts.getOrEmpty(id)
+            val deletable = preset == null || currentAccount.isPresetInstance
             ProviderEditorDialog(
                 preset = preset,
-                account = accounts.getOrEmpty(id),
+                account = currentAccount,
                 onDismiss = {
                     editingId = null
                     activateOnSave = false
@@ -403,9 +423,23 @@ fun DictateProvidersScreen() = FlorisScreen {
                     activateOnSave = false
                     localFromSetup = false
                 },
-                onDelete = if (preset == null) {
+                onDelete = if (deletable) {
                     {
-                        writeKeyring(accounts.remove(id))
+                        val next = accounts.remove(id)
+                        writeKeyring(next)
+                        scope.launch {
+                            if (activeTranscriptionId == id) {
+                                val fallback = preset?.id?.takeIf { next[it] != null } ?: ProviderRegistry.LOCAL.id
+                                prefs.dictate.transcriptionProviderId.set(fallback)
+                            }
+                            if (activeRewordingId == id) {
+                                val fallback = preset?.id?.takeIf { next[it] != null } ?: ProviderRegistry.OPENAI.id
+                                prefs.dictate.rewordingProviderId.set(fallback)
+                            }
+                            if (storedFallbackId == id) {
+                                prefs.dictate.transcriptionFallbackId.set(TranscriptionFallback.OFF)
+                            }
+                        }
                         editingId = null
                         activateOnSave = false
                         localFromSetup = false
@@ -551,7 +585,7 @@ private fun TranscriptionProviderPreference(
     if (open) {
         var sel by remember { mutableStateOf(selectedId) }
         var fallback by remember { mutableStateOf(effectiveFallbackId ?: TranscriptionFallback.OFF) }
-        val selectionIsLocal = ProviderRegistry.byId(sel)?.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE
+        val selectionIsLocal = ProviderAccount.presetById(sel)?.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE
         // A provider cannot fall back onto itself: picking the fallback above turns it off below.
         val shownFallback = if (fallback == sel) TranscriptionFallback.OFF else fallback
         JetPrefAlertDialog(
@@ -1089,11 +1123,12 @@ internal fun ProviderEditorDialog(
                     }
                 }
             }
-            if (isCustom) {
+            if (isCustom || (preset != null && ProviderAccount.supportsMultipleInstances(preset))) {
                 EditorField(
                     label = stringRes(R.string.dictate__providers_field_name),
                     value = displayName,
                     onValueChange = { displayName = it },
+                    placeholder = preset?.displayName.orEmpty(),
                 )
             }
             // A provider with data-residency regions gets the list instead of the text box (#403). Same

@@ -189,7 +189,7 @@ object ImportTranscriber {
     fun preparesFor(audio: File, providerId: String, onDevice: Boolean): Boolean = ImportStages.prepares(
         isVideo = ImportStages.looksLikeVideo(audio.name),
         sizeBytes = audio.length(),
-        uploadLimitBytes = ProviderRegistry.maxUploadBytes(providerId),
+        uploadLimitBytes = ProviderRegistry.maxUploadBytes(ProviderAccount.presetIdOf(providerId)),
         onDevice = onDevice,
     )
 
@@ -205,7 +205,7 @@ object ImportTranscriber {
         providerId: String,
         onDevice: Boolean,
     ): List<File> {
-        val limit = ProviderRegistry.maxUploadBytes(providerId)
+        val limit = ProviderRegistry.maxUploadBytes(ProviderAccount.presetIdOf(providerId))
         // 0 means "unknown", never "unlimited" — the one trap in this function. An unknown limit is
         // left to the provider to enforce; the error surfaces it.
         val overLimit = limit > 0L && audio.length() > limit
@@ -368,6 +368,6 @@ object ImportTranscriber {
 
     fun presetFor(account: ProviderAccount) = when {
         account.isCustom -> ProviderRegistry.custom(account.customBaseUrl, realtime = account.customRealtime)
-        else -> ProviderRegistry.byId(account.providerId) ?: ProviderRegistry.OPENAI
+        else -> account.builtInPreset ?: ProviderRegistry.OPENAI
     }
 }

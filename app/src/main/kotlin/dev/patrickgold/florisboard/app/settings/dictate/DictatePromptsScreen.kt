@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +91,7 @@ import dev.patrickgold.florisboard.dictate.data.prompts.PromptsDatabaseHelper
 import dev.patrickgold.florisboard.dictate.data.prompts.promptRequiresSelection
 import dev.patrickgold.florisboard.dictate.data.prompts.snippetBodyOf
 import dev.patrickgold.florisboard.dictate.snippet.SnippetTriggers
+import dev.patrickgold.florisboard.dictate.sync.DictateRemoteSync
 import dev.patrickgold.florisboard.lib.compose.FlorisScreen
 import dev.patrickgold.florisboard.lib.compose.SwitchRow
 import org.florisboard.lib.compose.FlorisIconButton
@@ -182,6 +184,21 @@ fun DictatePromptsScreen(
 
     actions {
         var menuExpanded by remember { mutableStateOf(false) }
+        var syncing by remember { mutableStateOf(false) }
+        if (DictateRemoteSync.isConfigured()) {
+            FlorisIconButton(
+                onClick = {
+                    if (syncing) return@FlorisIconButton
+                    syncing = true
+                    DictateRemoteSync.triggerManualSync(context, scope) {
+                        syncing = false
+                        reload()
+                    }
+                },
+                icon = Icons.Default.Sync,
+                enabled = !syncing,
+            )
+        }
         FlorisIconButton(
             onClick = { menuExpanded = true },
             icon = Icons.Default.MoreVert,

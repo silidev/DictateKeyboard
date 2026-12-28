@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import dev.patrickgold.florisboard.R
+import dev.patrickgold.florisboard.dictate.provider.ProviderAccount
 
 /**
  * The mark to show beside a provider, so its row can be found by logo rather than read.
@@ -30,7 +31,7 @@ import dev.patrickgold.florisboard.R
  */
 @Composable
 fun providerIcon(providerId: String): ImageVector {
-    val drawable = when (providerId) {
+    val drawable = when (ProviderAccount.presetIdOf(providerId)) {
         // Dictate Cloud gets its own mark rather than the generic cloud, so it reads as a service
         // in its own right wherever it appears — onboarding, provider list, Smartbar.
         "cloud" -> R.drawable.ic_dictate_cloud

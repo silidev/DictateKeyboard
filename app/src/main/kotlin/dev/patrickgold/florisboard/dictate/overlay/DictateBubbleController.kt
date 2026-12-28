@@ -241,6 +241,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     /** Idle auto-dim: shrinks/fades the bubble to a small dot after a while; restored on touch. */
     private var dimJob: Job? = null
     private var dimmed = false
+    private var overlayMinimized = false
     private var idleShownPrev = false
 
     /** The state of the previous emission, used to tell a successful finish (busy → idle) from a cancel. */
@@ -735,7 +736,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
      * — and hidden from accessibility services, so TalkBack does not speak into the microphone.
      */
     private fun managePreview(text: String, state: DictateController.UiState) {
-        val shown = added && !dimmed && state is DictateController.UiState.Recording &&
+        val shown = added && !dimmed && !overlayMinimized && state is DictateController.UiState.Recording &&
             text.isNotBlank() && DictateController.overlayPreviewWanted()
         if (!shown) {
             hidePreview()
@@ -1608,6 +1609,14 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
             DictateController.abortActiveOperation(context)
         }
+        override fun setMinimized(minimized: Boolean) {
+            if (floatingButtonTapBuzzes(context, prefs)) vibrateTap()
+            overlayMinimized = minimized
+            skin?.onMinimizedChanged(minimized)
+            syncShapeSize()
+            if (added) pushBubble()
+            managePreview(DictateController.interimText.value, DictateController.state.value)
+        }
     }
 
     private fun createView(): View {
@@ -1626,6 +1635,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         )
         newSkin.onPendingSendEnterChanged(DictateController.pendingSendEnter.value)
         newSkin.onAutoSplitChanged(prefs.dictate.longformMode.get() == DictateLongformMode.AUTO)
+        newSkin.onMinimizedChanged(overlayMinimized)
         newSkin.onEditableFocusChanged(DictateAccessibilityService.editableFocused.value)
         skin = newSkin
         // Before the first layout pass: a pill built for the right edge has to be mirrored already when it
@@ -2411,6 +2421,13 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     private fun applyState(state: DictateController.UiState) {
         if (holding) return // a transient error/success flash is currently shown
         if (state == lastAppliedState) return // combine re-emits on focus/window churn; ignore no-op repeats
+        val active = state is DictateController.UiState.Recording ||
+            state is DictateController.UiState.Transcribing ||
+            state is DictateController.UiState.Rewording
+        if (!active && overlayMinimized) {
+            overlayMinimized = false
+            skin?.onMinimizedChanged(false)
+        }
         skin?.applyState(state)
         syncShapeSize()
         lastAppliedState = state

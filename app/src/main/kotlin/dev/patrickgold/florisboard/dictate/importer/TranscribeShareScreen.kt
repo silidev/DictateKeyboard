@@ -885,7 +885,7 @@ private suspend fun rewordWith(context: Context, prompt: PromptModel, promptBody
     val account = accounts.getOrEmpty(prefs.dictate.rewordingProviderId.get())
     val preset = when {
         account.isCustom -> ProviderRegistry.custom(account.customBaseUrl, realtime = account.customRealtime)
-        else -> ProviderRegistry.byId(account.providerId) ?: ProviderRegistry.OPENAI
+        else -> account.builtInPreset ?: ProviderRegistry.OPENAI
     }
     val apiKey = rewordingKeyFor(account, accounts.getOrEmpty(prefs.dictate.transcriptionProviderId.get()))
     when (rewordingBlocker(account, preset, apiKey)) {

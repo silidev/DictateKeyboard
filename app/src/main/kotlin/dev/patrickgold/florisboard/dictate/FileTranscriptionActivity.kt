@@ -90,7 +90,9 @@ class FileTranscriptionActivity : ComponentActivity() {
     }
 
     private fun maxUploadBytesFor(providerId: String): Long =
-        dev.patrickgold.florisboard.dictate.provider.ProviderRegistry.maxUploadBytes(providerId)
+        dev.patrickgold.florisboard.dictate.provider.ProviderRegistry.maxUploadBytes(
+            dev.patrickgold.florisboard.dictate.provider.ProviderAccount.presetIdOf(providerId),
+        )
 
     companion object {
         private val MIME_TYPES = arrayOf("audio/*", "video/*")

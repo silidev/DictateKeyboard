@@ -193,7 +193,12 @@ internal class OverlayInsertFailureDialog(
             setPadding(dp(16), dp(10), dp(16), dp(10))
             setOnClickListener {
                 copyToClipboard(payload.rescuedText)
-                text = context.getString(R.string.dictate__overlay_insert_failed_copied)
+                android.widget.Toast.makeText(
+                    context,
+                    R.string.dictate__overlay_insert_failed_copied,
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+                dismiss()
             }
         }
 

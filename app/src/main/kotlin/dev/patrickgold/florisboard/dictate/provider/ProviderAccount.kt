@@ -32,6 +32,12 @@ import java.util.UUID
 @Serializable
 data class ProviderAccount(
     val providerId: String,
+    /**
+     * Built-in preset id for multi-instance accounts (e.g. `providerId = "azure:3f9a1c2b"`,
+     * `presetId = "azure"`). Empty for primary built-in accounts (where [providerId] is the preset id)
+     * and for user-defined custom endpoints. Additive field; defaults empty for older stored accounts.
+     */
+    val presetId: String = "",
     val displayName: String = "",
     val apiKey: String = "",
     val customBaseUrl: String = "",
@@ -145,6 +151,22 @@ data class ProviderAccount(
         get() = providerId == LEGACY_CUSTOM_ID || providerId.startsWith(CUSTOM_PREFIX)
 
     /**
+     * The built-in [ProviderRegistry] preset id backing this account, or [providerId] itself for custom
+     * endpoints. Works both for primary built-in accounts (`"azure"`) and additional instances
+     * (`"azure:<uuid>"`).
+     */
+    val effectivePresetId: String
+        get() = presetId.ifBlank { presetIdOf(providerId) }
+
+    /** True for additional instances of a built-in preset (`"<presetId>:<uuid>"`). */
+    val isPresetInstance: Boolean
+        get() = !isCustom && ':' in providerId && ProviderRegistry.byId(effectivePresetId) != null
+
+    /** The built-in [ProviderPreset] backing this account, or null for custom endpoints. */
+    val builtInPreset: ProviderPreset?
+        get() = if (isCustom) null else ProviderRegistry.byId(effectivePresetId)
+
+    /**
      * Whether this account needs a credential before it can be used at all.
      *
      * A server of the user's own does not, and neither do Ollama or the on-device engine — the
@@ -159,8 +181,8 @@ data class ProviderAccount(
      */
     val requiresCredential: Boolean
         get() = !isCustom &&
-            (ProviderRegistry.byId(providerId)?.apiKeyUrl != null ||
-                providerId == ProviderRegistry.CLOUD.id)
+            (builtInPreset?.apiKeyUrl != null ||
+                effectivePresetId == ProviderRegistry.CLOUD.id)
 
     companion object {
         const val CUSTOM_PREFIX = "custom:"
@@ -170,6 +192,22 @@ data class ProviderAccount(
 
         /** Mints a fresh, unique id for a user-defined endpoint. */
         fun newCustomId(): String = CUSTOM_PREFIX + UUID.randomUUID().toString().take(8)
+
+        /** Mints a fresh, unique id for an additional instance of a built-in preset. */
+        fun newPresetInstanceId(presetId: String): String =
+            "$presetId:${UUID.randomUUID().toString().take(8)}"
+
+        /** Extracts the underlying preset id from a primary (`"azure"`) or instance (`"azure:<uuid>"`) id. */
+        fun presetIdOf(id: String): String =
+            if (id == LEGACY_CUSTOM_ID || id.startsWith(CUSTOM_PREFIX)) id else id.substringBefore(':')
+
+        /** Resolves the built-in [ProviderPreset] for a primary or multi-instance account id. */
+        fun presetById(id: String): ProviderPreset? =
+            if (id == LEGACY_CUSTOM_ID || id.startsWith(CUSTOM_PREFIX)) null else ProviderRegistry.byId(presetIdOf(id))
+
+        /** Whether a built-in preset may be added multiple times (e.g. separate Azure regions/accounts). */
+        fun supportsMultipleInstances(preset: ProviderPreset): Boolean =
+            preset.id != ProviderRegistry.LOCAL.id && preset.id != ProviderRegistry.CLOUD.id
     }
 }
 
@@ -359,7 +397,17 @@ data class ProviderAccounts(
 
     /** Returns the stored account or a fresh empty one for [providerId] (never null). */
     fun getOrEmpty(providerId: String): ProviderAccount =
-        accounts[providerId] ?: ProviderAccount(providerId = providerId)
+        accounts[providerId] ?: ProviderAccount(
+            providerId = providerId,
+            presetId = if (!providerId.startsWith(ProviderAccount.CUSTOM_PREFIX) &&
+                providerId != ProviderAccount.LEGACY_CUSTOM_ID &&
+                ':' in providerId
+            ) {
+                providerId.substringBefore(':')
+            } else {
+                ""
+            },
+        )
 
     /** Returns a copy with [account] inserted/replaced under its own id. */
     fun put(account: ProviderAccount): ProviderAccounts =

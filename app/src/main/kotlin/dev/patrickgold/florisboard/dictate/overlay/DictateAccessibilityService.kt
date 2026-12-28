@@ -1815,6 +1815,16 @@ class DictateAccessibilityService : AccessibilityService() {
         @Volatile
         private var instance: DictateAccessibilityService? = null
 
+        /** Promotes the running accessibility service to a microphone foreground service (also used by IME recordings to survive screen-off on Android 14+). */
+        fun ensureMicForeground() {
+            instance?.startMicForeground()
+        }
+
+        /** Drops the microphone foreground state if the accessibility service is running. */
+        fun releaseMicForeground() {
+            instance?.stopMicForeground()
+        }
+
         private val _running = MutableStateFlow(false)
 
         /**

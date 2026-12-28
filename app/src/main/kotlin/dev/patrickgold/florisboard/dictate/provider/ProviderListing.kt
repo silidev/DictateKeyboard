@@ -52,7 +52,38 @@ object ProviderListing {
             return listOf(oneShot, account.realtimeModel).any { it.isNotBlank() && isModelInstalled(it) }
         }
         val account = accounts[preset.id] ?: return false
+        return isAccountSetUp(account, preset, isModelInstalled)
+    }
+
+    /** Whether a specific [account] backed by [preset] (primary or additional instance) can be used right now. */
+    fun isAccountSetUp(
+        account: ProviderAccount,
+        preset: ProviderPreset,
+        isModelInstalled: (String) -> Boolean,
+    ): Boolean {
+        if (preset.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE) {
+            val oneShot = account.transcriptionModel.ifBlank { preset.defaultTranscriptionModel.orEmpty() }
+            return listOf(oneShot, account.realtimeModel).any { it.isNotBlank() && isModelInstalled(it) }
+        }
         return if (account.requiresCredential) account.hasKey else true
+    }
+
+    /** Additional instances of built-in presets (`"<presetId>:<uuid>"`), sorted by preset and name. */
+    fun presetInstances(accounts: ProviderAccounts): List<ProviderAccount> =
+        accounts.accounts.values
+            .filter { it.isPresetInstance }
+            .sortedWith(compareBy({ it.effectivePresetId }, { it.displayName.lowercase() }, { it.providerId }))
+
+    /** Suggests a distinguishable default name for a new additional instance of [preset]. */
+    fun nextInstanceDisplayName(preset: ProviderPreset, accounts: ProviderAccounts): String {
+        val existingCount = accounts.accounts.values.count {
+            !it.isCustom && it.effectivePresetId == preset.id
+        }
+        val base = preset.displayName
+        var n = (existingCount + 1).coerceAtLeast(2)
+        val usedNames = accounts.accounts.values.mapTo(mutableSetOf()) { it.displayName.trim().lowercase() }
+        while ("$base $n".lowercase() in usedNames) n++
+        return "$base $n"
     }
 
     /**
@@ -84,7 +115,8 @@ object ProviderListing {
 
     /**
      * What the transcription picker offers, as `id to name`, in the order it offers them: the pickable
-     * presets with on-device first (issue #228), then the user's own endpoints by name.
+     * presets with on-device first (issue #228), additional preset instances right alongside, then the
+     * user's own endpoints by name.
      *
      * One list for every place that lets the provider be switched — the settings dialog and the keyboard's
      * own picker (issue #431) — so the two can never disagree about what is set up.
@@ -94,12 +126,50 @@ object ProviderListing {
         selectedId: String,
         isModelInstalled: (String) -> Boolean,
     ): List<Pair<String, String>> = buildList {
+        val instancesByPreset = presetInstances(accounts).groupBy { it.effectivePresetId }
         ProviderRegistry.presets
-            // Asked of the account's own address: SiliconFlow transcribes in China, not International.
-            .filter { ProviderRegistry.transcribesAt(it, accounts[it.id]?.customBaseUrl.orEmpty()) }
-            .filter { isPickable(it, accounts, selectedId, isModelInstalled) }
             .sortedByDescending { it.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE }
-            .forEach { add(it.id to it.displayName) }
+            .forEach { preset ->
+                if (ProviderRegistry.transcribesAt(preset, accounts[preset.id]?.customBaseUrl.orEmpty()) &&
+                    isPickable(preset, accounts, selectedId, isModelInstalled)
+                ) {
+                    add(preset.id to displayNameOf(preset.id, accounts))
+                }
+                instancesByPreset[preset.id].orEmpty().forEach { instance ->
+                    val pickable = instance.providerId == selectedId ||
+                        isAccountSetUp(instance, preset, isModelInstalled)
+                    if (pickable && ProviderRegistry.transcribesAt(preset, instance.customBaseUrl)) {
+                        add(instance.providerId to displayNameOf(instance.providerId, accounts))
+                    }
+                }
+            }
+        accounts.accounts.values
+            .filter { it.isCustom }
+            .sortedBy { it.displayName.lowercase() }
+            .forEach { add(it.providerId to customLabel(it)) }
+    }
+
+    /** What the rewording picker offers, as `id to name`, including multi-instance built-in presets. */
+    fun rewordingChoices(
+        accounts: ProviderAccounts,
+        selectedId: String,
+        isModelInstalled: (String) -> Boolean,
+    ): List<Pair<String, String>> = buildList {
+        val instancesByPreset = presetInstances(accounts).groupBy { it.effectivePresetId }
+        ProviderRegistry.presets
+            .filter { it.capabilities.chat }
+            .forEach { preset ->
+                if (isPickable(preset, accounts, selectedId, isModelInstalled)) {
+                    add(preset.id to displayNameOf(preset.id, accounts))
+                }
+                instancesByPreset[preset.id].orEmpty().forEach { instance ->
+                    val pickable = instance.providerId == selectedId ||
+                        isAccountSetUp(instance, preset, isModelInstalled)
+                    if (pickable) {
+                        add(instance.providerId to displayNameOf(instance.providerId, accounts))
+                    }
+                }
+            }
         accounts.accounts.values
             .filter { it.isCustom }
             .sortedBy { it.displayName.lowercase() }
@@ -107,11 +177,19 @@ object ProviderListing {
     }
 
     /**
-     * The name a provider goes by wherever one is named: the preset's own, or for a custom endpoint the
-     * name its user gave it. An id nothing answers to is shown as itself rather than as nothing.
+     * The name a provider goes by wherever one is named: an account's own user-given display name if set,
+     * else the preset's own name (with a short suffix for unnamed secondary instances), else custom label.
+     * An id nothing answers to is shown as itself rather than as nothing.
      */
-    fun displayNameOf(id: String, accounts: ProviderAccounts): String =
-        ProviderRegistry.byId(id)?.displayName ?: accounts[id]?.let(::customLabel) ?: id
+    fun displayNameOf(id: String, accounts: ProviderAccounts): String {
+        val account = accounts[id]
+        account?.displayName?.takeIf { it.isNotBlank() }?.let { return it }
+        val preset = account?.builtInPreset ?: ProviderAccount.presetById(id)
+        if (preset != null) {
+            return if (':' in id) "${preset.displayName} (${id.substringAfter(':').take(4)})" else preset.displayName
+        }
+        return account?.let(::customLabel) ?: id
+    }
 
     /** Label for a custom endpoint: its user-given name, or a generic fallback. */
     fun customLabel(account: ProviderAccount): String = account.displayName.ifBlank { "Custom server" }

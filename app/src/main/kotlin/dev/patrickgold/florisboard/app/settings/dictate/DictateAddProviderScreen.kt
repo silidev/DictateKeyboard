@@ -86,7 +86,10 @@ fun DictateAddProviderScreen() = FlorisScreen {
 
         val activeIds = setOf(transcriptionId, rewordingId)
         val shown = ProviderRegistry.presets
-            .filterNot { ProviderListing.isListed(it, accounts, activeIds, isInstalled) }
+            .filter { preset ->
+                !ProviderListing.isListed(preset, accounts, activeIds, isInstalled) ||
+                    ProviderAccount.supportsMultipleInstances(preset)
+            }
             .filter { ProviderListing.matches(it, query, filters) }
 
         OutlinedTextField(
@@ -129,11 +132,18 @@ fun DictateAddProviderScreen() = FlorisScreen {
         }
 
         shown.forEach { preset ->
+            val alreadyListed = ProviderListing.isListed(preset, accounts, activeIds, isInstalled)
             Preference(
                 icon = providerIcon(preset.id),
                 title = preset.displayName,
                 summary = providerCapabilities(preset),
-                onClick = { editingId = preset.id },
+                onClick = {
+                    editingId = if (alreadyListed && ProviderAccount.supportsMultipleInstances(preset)) {
+                        ProviderAccount.newPresetInstanceId(preset.id)
+                    } else {
+                        preset.id
+                    }
+                },
             )
         }
         if (shown.isEmpty() && (query.isNotBlank() || filters.isNotEmpty())) {
@@ -156,17 +166,24 @@ fun DictateAddProviderScreen() = FlorisScreen {
         )
 
         editingId?.let { id ->
-            val preset = ProviderRegistry.byId(id)
+            val preset = ProviderAccount.presetById(id)
+            val initialAccount = accounts[id] ?: accounts.getOrEmpty(id).let { fresh ->
+                if (preset != null && fresh.isPresetInstance && fresh.displayName.isBlank()) {
+                    fresh.copy(displayName = ProviderListing.nextInstanceDisplayName(preset, accounts))
+                } else {
+                    fresh
+                }
+            }
             ProviderEditorDialog(
                 preset = preset,
-                account = accounts.getOrEmpty(id),
+                account = initialAccount,
                 onDismiss = { editingId = null },
                 onSave = { updated, _ ->
                     val next = accounts.put(updated)
                     scope.launch { prefs.dictate.providerAccounts.set(next) }
                     editingId = null
                     // A server of one's own is listed as soon as it exists; a preset once it can be used.
-                    if (preset == null || ProviderListing.isSetUp(preset, next, isInstalled)) {
+                    if (preset == null || ProviderListing.isAccountSetUp(updated, preset, isInstalled)) {
                         navController.popBackStack()
                     }
                 },

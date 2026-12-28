@@ -531,6 +531,8 @@ object DictateController {
     // (alongside the recorder) with the context used to register it, so any stop path can unregister.
     private var screenOffReceiver: BroadcastReceiver? = null
     private var screenOffContext: Context? = null
+    private var recordingWakeLock: android.os.PowerManager.WakeLock? = null
+    private var imeMicForegroundHeld: Boolean = false
 
     /** The in-flight transcription coroutine, cancellable via the stop button (see [cancelTranscription]). */
     private var transcribeJob: Job? = null
@@ -1595,31 +1597,39 @@ object DictateController {
      * Unlike the keyboard's own teardown this applies to *every* dictation, whoever owns it: a dark screen
      * means the user has left, and that is as true for the floating button as for the keyboard (#293).
      */
+    /**
+     * Keeps the CPU and microphone alive while recording even when the user turns off the screen with
+     * the power button (fork feature: screen-off recording). Acquires a [android.os.PowerManager.PARTIAL_WAKE_LOCK]
+     * and, for IME recordings, also promotes [DictateAccessibilityService] to a microphone foreground
+     * service when available so Android 14+ does not silence [AudioRecord] after the IME window hides.
+     */
     private fun registerScreenOffReceiver(appContext: Context) {
-        if (screenOffReceiver != null) return
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                    stashRecording(appContext)
+        if (recordingWakeLock == null) {
+            runCatching {
+                val pm = appContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "dictate:recording-screen-off")?.apply {
+                    setReferenceCounted(false)
+                    acquire(2L * 60L * 60L * 1000L)
+                    recordingWakeLock = this
                 }
             }
         }
-        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
-        val registered = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                appContext.registerReceiver(receiver, filter)
-            }
-        }.isSuccess
-        if (registered) {
-            screenOffReceiver = receiver
-            screenOffContext = appContext
+        if (outputTarget == OutputTarget.IME && !imeMicForegroundHeld) {
+            DictateAccessibilityService.ensureMicForeground()
+            imeMicForegroundHeld = true
         }
     }
 
-    /** Stops listening for screen-off. Called from every path that stops a recording. Idempotent. */
+    /** Releases screen-off recording keep-alive (WakeLock + IME mic foreground). Called from every stop/cancel/stash path. Idempotent. */
     private fun unregisterScreenOffReceiver() {
+        recordingWakeLock?.let { wl ->
+            runCatching { if (wl.isHeld) wl.release() }
+        }
+        recordingWakeLock = null
+        if (imeMicForegroundHeld) {
+            imeMicForegroundHeld = false
+            DictateAccessibilityService.releaseMicForeground()
+        }
         val receiver = screenOffReceiver ?: return
         val ctx = screenOffContext
         screenOffReceiver = null
@@ -1825,7 +1835,7 @@ object DictateController {
                 segmentVad = if (segmented && prefs.dictate.longformMode.get() == DictateLongformMode.AUTO) {
                     LiveSpeechSplitter(
                         appContext,
-                        prefs.dictate.longformAutoSplitSeconds.get() * 1000,
+                        effectiveAutoSplitPauseMs(),
                         useSmartTurn = prefs.dictate.smartTurnEnabled.get() &&
                             SmartTurnModel.isModelAvailable(appContext),
                     ) { cutAt -> flushSegment(appContext, splitterAlreadyReset = true, cutAtSample = cutAt) }
@@ -3539,7 +3549,7 @@ object DictateController {
             segmentVad = if (newMode == DictateLongformMode.AUTO) {
                 LiveSpeechSplitter(
                     appContext,
-                    prefs.dictate.longformAutoSplitSeconds.get() * 1000,
+                    effectiveAutoSplitPauseMs(),
                     useSmartTurn = prefs.dictate.smartTurnEnabled.get() &&
                         SmartTurnModel.isModelAvailable(appContext),
                 ) { cutAt -> flushSegment(appContext, splitterAlreadyReset = true, cutAtSample = cutAt) }
@@ -4504,6 +4514,9 @@ object DictateController {
      */
     fun stashRecordingOnHide(context: Context) {
         if (foreignDictationInFlight()) return
+        // Keep IME recording alive when the window only hid because the user turned off the display.
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        if (pm != null && !pm.isInteractive) return
         stashRecording(context)
     }
 
@@ -5065,7 +5078,7 @@ object DictateController {
         )
         val told = prefs.dictate.retiringModelsTold.get().split(',').filter { it.isNotBlank() }.toSet()
         val (providerId, retirement) = ModelCatalog.nextToTell(inUse, told) ?: return false
-        val provider = ProviderRegistry.byId(providerId)?.displayName ?: providerId
+        val provider = ProviderAccount.presetById(providerId)?.displayName ?: providerId
         val model = inUse.first { (id, chosenModel) ->
             id == providerId && ModelCatalog.retirement(id, chosenModel) == retirement
         }.second.trim()
@@ -6031,10 +6044,14 @@ object DictateController {
         btRouter = null
     }
 
+    private fun effectiveAutoSplitPauseMs(): Int =
+        prefs.dictate.longformAutoSplitMs.get().takeIf { it > 0 }
+            ?: (prefs.dictate.longformAutoSplitSeconds.get() * 1000)
+
     /** Resolves the registry preset (base URL, defaults, headers) backing [account]. */
     private fun presetFor(account: ProviderAccount): ProviderPreset = when {
         account.isCustom -> ProviderRegistry.custom(account.customBaseUrl, realtime = account.customRealtime)
-        else -> ProviderRegistry.byId(account.providerId) ?: ProviderRegistry.OPENAI
+        else -> account.builtInPreset ?: ProviderRegistry.OPENAI
     }
 
     /**

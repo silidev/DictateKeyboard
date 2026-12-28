@@ -655,10 +655,8 @@ fun DictateLayoutScreen() = FlorisScreen {
  * the [ProviderRegistry], user-defined endpoints from their stored display name in the keyring, falling
  * back to the raw id if neither is available.
  */
-private fun providerDisplayName(id: String, accounts: ProviderAccounts): String {
-    ProviderRegistry.byId(id)?.let { return it.displayName }
-    return accounts[id]?.displayName?.takeIf { it.isNotBlank() } ?: id
-}
+private fun providerDisplayName(id: String, accounts: ProviderAccounts): String =
+    dev.patrickgold.florisboard.dictate.provider.ProviderListing.displayNameOf(id, accounts)
 
 /**
  * The speed-up slider's value: "Off" at 1.0×, otherwise the rate itself (issue #272). Written through
@@ -724,7 +722,14 @@ private fun LongformDialog(
                 summaryRes = R.string.dictate__longform_autosplit_summary,
             ) { scope.launch { prefs.dictate.longformMode.set(it) } }
             if (mode == DictateLongformMode.AUTO) {
-                var sliderValue by remember(seconds) { mutableStateOf(seconds.toFloat()) }
+                val storedMs by prefs.dictate.longformAutoSplitMs.collectAsState()
+                val effectiveMs = (if (storedMs > 0) storedMs else seconds * 1000).coerceIn(500, 8000)
+                // Slider runs in 0.5 s steps (1 = 0.5 s … 16 = 8.0 s).
+                var halfSteps by remember(effectiveMs) { mutableStateOf((effectiveMs / 500f).roundToInt().coerceIn(1, 16).toFloat()) }
+                val formattedSeconds = remember(halfSteps) {
+                    val secs = halfSteps.roundToInt() * 0.5
+                    java.text.DecimalFormat("0.#").format(secs)
+                }
                 Text(
                     modifier = Modifier.padding(top = 12.dp, start = 8.dp),
                     text = stringRes(
@@ -734,18 +739,22 @@ private fun LongformDialog(
                             R.string.dictate__longform_pause_length_title
                         },
                     ) + ": " +
-                        stringRes(R.string.dictate__longform_autosplit_value, "seconds" to "${sliderValue.roundToInt()}"),
+                        stringRes(R.string.dictate__longform_autosplit_value, "seconds" to formattedSeconds),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Slider(
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    value = sliderValue,
-                    onValueChange = { sliderValue = it },
+                    value = halfSteps,
+                    onValueChange = { halfSteps = it },
                     onValueChangeFinished = {
-                        scope.launch { prefs.dictate.longformAutoSplitSeconds.set(sliderValue.roundToInt()) }
+                        val ms = halfSteps.roundToInt().coerceIn(1, 16) * 500
+                        scope.launch {
+                            prefs.dictate.longformAutoSplitMs.set(ms)
+                            prefs.dictate.longformAutoSplitSeconds.set(((ms + 500) / 1000).coerceAtLeast(1))
+                        }
                     },
-                    valueRange = 2f..8f,
-                    steps = 5,
+                    valueRange = 1f..16f,
+                    steps = 14,
                 )
                 SmartTurnRow()
             }

@@ -89,6 +89,14 @@ object DictateRemoteSync {
             }
         }
 
+        // Observe local word-replacement changes (debounced).
+        scope.launch(Dispatchers.IO) {
+            val prefs by FlorisPreferenceStore
+            prefs.dictate.customMappings.asFlow().drop(1).collect {
+                if (!applyingRemote.get()) scheduleDebouncedSync(appContext, scope, "mappings-changed")
+            }
+        }
+
         // Observe ntfy wake-up pings from HandyASR.
         if (BuildConfig.DIK_NTFY_SERVER.isNotBlank() && BuildConfig.DIK_NTFY_TOPIC.isNotBlank()) {
             ntfyListener = RemoteSyncNtfyListener(
@@ -154,6 +162,34 @@ object DictateRemoteSync {
         val msg = "OK:changes=${result.changes.size}:conflicts=${result.conflicts.size}"
         Log.i(TAG, "Sync ($reason) finished: $msg")
         Result.success(msg)
+    }
+
+    /**
+     * Runs a manual sync from UI screens on [Dispatchers.IO], displays a short Toast summary on Main,
+     * and invokes [onFinished] afterwards (e.g. to refresh the prompts list).
+     */
+    fun triggerManualSync(context: Context, scope: CoroutineScope, onFinished: () -> Unit = {}) {
+        val appContext = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            val res = syncNow(appContext, "manual")
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                val toastText = res.fold(
+                    onSuccess = { summary ->
+                        val changes = Regex("changes=(\\d+)").find(summary)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                        val conflicts = Regex("conflicts=(\\d+)").find(summary)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                        appContext.getString(dev.patrickgold.florisboard.R.string.dictate__sync_done, changes, conflicts)
+                    },
+                    onFailure = { err ->
+                        appContext.getString(
+                            dev.patrickgold.florisboard.R.string.dictate__sync_failed,
+                            err.message ?: err.javaClass.simpleName,
+                        )
+                    },
+                )
+                android.widget.Toast.makeText(appContext, toastText, android.widget.Toast.LENGTH_LONG).show()
+                onFinished()
+            }
+        }
     }
 
     private suspend fun readLocalState(context: Context): SyncState {

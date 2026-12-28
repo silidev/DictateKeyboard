@@ -770,6 +770,12 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "dictate__longform_auto_split_seconds",
             default = 3,
         )
+        // Fine-grained pause threshold in milliseconds (500..8000 ms in 500 ms steps); 0 falls back to
+        // longformAutoSplitSeconds * 1000 for backward compatibility with existing preferences.
+        val longformAutoSplitMs = int(
+            key = "dictate__longform_auto_split_ms",
+            default = 0,
+        )
         // Opt-in semantic auto-segmentation: when on (and the model is downloaded), AUTO mode uses the
         // on-device Smart Turn v3 classifier to cut at completed thoughts instead of only on silence.
         // Off by default; the ~8 MB model is downloaded on demand, not bundled.
