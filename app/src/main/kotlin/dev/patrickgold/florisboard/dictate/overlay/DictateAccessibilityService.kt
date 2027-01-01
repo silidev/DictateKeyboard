@@ -378,8 +378,7 @@ class DictateAccessibilityService : AccessibilityService() {
         if (h <= 0) return 0
         val hidden = if (isDictateKeyboardActive()) {
             runCatching {
-                val ims = dev.patrickgold.florisboard.FlorisImeServiceReference.get() ?: return@runCatching false
-                ims.requestHideSelf(0)
+                dev.patrickgold.florisboard.FlorisImeService.hideUi()
                 true
             }.getOrDefault(false)
         } else {
@@ -1950,8 +1949,5 @@ class DictateAccessibilityService : AccessibilityService() {
 
         /** Measures the current IME window height in px and hides the keyboard; returns measured height (0 if none). */
         fun hideKeyboardAndMeasureHeight(): Int = instance?.hideKeyboardIfVisible() ?: 0
-
-        /** Promotes the accessibility service to mic foreground if running. */
-        fun ensureMicForeground() { instance?.startMicForeground() }
     }
 }

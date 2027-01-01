@@ -97,11 +97,11 @@ object DictatePrefBridge {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun <T> serializeTyped(serializer: PreferenceSerializer<T>, value: Any?): String =
-        serializer.serialize(value as T)
+    private fun <T : Any> serializeTyped(serializer: PreferenceSerializer<T>, value: Any?): String =
+        serializer.serialize(value as T) ?: value.toString()
 
     @Suppress("UNCHECKED_CAST")
-    private suspend fun <T> setTyped(pref: PreferenceData<T>, value: Any?) {
+    private suspend fun <T : Any> setTyped(pref: PreferenceData<T>, value: Any?) {
         pref.set(value as T).getOrThrow()
     }
 }
