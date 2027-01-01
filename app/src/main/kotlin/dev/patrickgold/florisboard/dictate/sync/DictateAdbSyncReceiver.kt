@@ -97,6 +97,26 @@ class DictateAdbSyncReceiver : BroadcastReceiver() {
                     OP_REMOTE_SYNC -> {
                         DictateRemoteSync.syncNow(appContext, "adb-trigger").getOrThrow()
                     }
+                    OP_GET_PREF -> {
+                        val key = intent.getStringExtra(EXTRA_KEY).orEmpty().trim()
+                        val value = DictatePrefBridge.getValue(prefs, key).getOrThrow()
+                        "OK:$key=$value"
+                    }
+                    OP_SET_PREF -> {
+                        val key = intent.getStringExtra(EXTRA_KEY).orEmpty().trim()
+                        val value = intent.getStringExtra(EXTRA_VALUE)
+                            ?: error("Missing extra '$EXTRA_VALUE'")
+                        DictatePrefBridge.setValue(prefs, key, value).getOrThrow()
+                    }
+                    OP_RESET_PREF -> {
+                        val key = intent.getStringExtra(EXTRA_KEY).orEmpty().trim()
+                        DictatePrefBridge.resetValue(prefs, key).getOrThrow()
+                    }
+                    OP_LIST_PREFS -> {
+                        val prefix = intent.getStringExtra(EXTRA_PREFIX).orEmpty().trim()
+                        val keys = DictatePrefBridge.listKeys(prefs, prefix)
+                        "OK:${keys.joinToString(",")}"
+                    }
                     else -> {
                         pendingResult.setResult(Activity.RESULT_CANCELED, "ERROR:Unknown op '$op'", null)
                         return@launch
@@ -125,6 +145,9 @@ class DictateAdbSyncReceiver : BroadcastReceiver() {
         const val EXTRA_OP = "op"
         const val EXTRA_FILE = "file"
         const val EXTRA_REPLACE = "replace"
+        const val EXTRA_KEY = "key"
+        const val EXTRA_VALUE = "value"
+        const val EXTRA_PREFIX = "prefix"
 
         const val OP_EXPORT_MAPPINGS = "export_mappings"
         const val OP_IMPORT_MAPPINGS = "import_mappings"
@@ -132,6 +155,10 @@ class DictateAdbSyncReceiver : BroadcastReceiver() {
         const val OP_IMPORT_PROMPTS = "import_prompts"
         const val OP_DELETE_DEFAULT_PROMPTS = "delete_default_prompts"
         const val OP_REMOTE_SYNC = "remote_sync"
+        const val OP_GET_PREF = "get_pref"
+        const val OP_SET_PREF = "set_pref"
+        const val OP_RESET_PREF = "reset_pref"
+        const val OP_LIST_PREFS = "list_prefs"
 
         private const val SYNC_DIR_NAME = "adb_sync"
         private const val DEFAULT_MAPPINGS_FILE = "mappings.tsv"

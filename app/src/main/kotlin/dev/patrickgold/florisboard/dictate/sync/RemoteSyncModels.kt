@@ -44,3 +44,11 @@ data class RemoteSyncMergeResult(
     val localChanged: Boolean,
     val remoteChanged: Boolean,
 )
+
+@Serializable
+data class RemotePrefCommand(
+    val id: String,
+    val key: String,
+    val value: String = "",
+    val op: String = "set",
+)

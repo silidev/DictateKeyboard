@@ -37,6 +37,8 @@ object DictateRemoteSync {
     private const val BASE_FILE_NAME = "dik_remote_sync_base.json"
     private const val CLEANUP_PREFS = "dictate_fork_cleanup"
     private const val KEY_DEFAULT_SEEDS_DELETED = "deleted_default_seeds_v1"
+    private const val KEY_APPLIED_COMMANDS = "applied_remote_commands_v1"
+    private const val COMMANDS_SYNC_PATH = "dictate-handy-sync/commands.json"
     private const val NOTIF_CHANNEL_ID = "dik_remote_sync"
     private const val NOTIF_ID_CONFLICT = 9417
 
@@ -159,9 +161,48 @@ object DictateRemoteSync {
         if (result.conflicts.isNotEmpty()) {
             notifyConflicts(context, result.conflicts)
         }
-        val msg = "OK:changes=${result.changes.size}:conflicts=${result.conflicts.size}"
+        val cmdCount = processRemoteCommands(context)
+        val msg = "OK:changes=${result.changes.size}:conflicts=${result.conflicts.size}:cmds=$cmdCount"
         Log.i(TAG, "Sync ($reason) finished: $msg")
         Result.success(msg)
+    }
+
+    private suspend fun processRemoteCommands(context: Context): Int {
+        val cmdClient = GitHubSyncClient(BuildConfig.MTL_REPO, BuildConfig.MTL_TOKEN, path = COMMANDS_SYNC_PATH)
+        val snap = cmdClient.fetchFile().getOrElse { e ->
+            Log.w(TAG, "Remote commands fetch failed: ${e.message}")
+            return 0
+        } ?: return 0
+        val commands = runCatching {
+            json.decodeFromString<List<RemotePrefCommand>>(snap.contentUtf8)
+        }.getOrElse { e ->
+            Log.w(TAG, "Remote commands decode failed: ${e.message}")
+            return 0
+        }
+        if (commands.isEmpty()) return 0
+
+        val sp = context.getSharedPreferences(CLEANUP_PREFS, Context.MODE_PRIVATE)
+        val applied = sp.getStringSet(KEY_APPLIED_COMMANDS, emptySet()).orEmpty().toMutableSet()
+        val prefs by FlorisPreferenceStore
+        var count = 0
+        for (cmd in commands) {
+            if (cmd.id.isBlank() || cmd.id in applied) continue
+            val res = when (cmd.op.lowercase()) {
+                "reset" -> DictatePrefBridge.resetValue(prefs, cmd.key)
+                else -> DictatePrefBridge.setValue(prefs, cmd.key, cmd.value)
+            }
+            res.onSuccess {
+                Log.i(TAG, "Applied remote pref command '${cmd.id}': $it")
+                applied.add(cmd.id)
+                count++
+            }.onFailure { e ->
+                Log.w(TAG, "Failed remote pref command '${cmd.id}' (${cmd.key}): ${e.message}")
+            }
+        }
+        if (count > 0) {
+            sp.edit().putStringSet(KEY_APPLIED_COMMANDS, applied).apply()
+        }
+        return count
     }
 
     /**
