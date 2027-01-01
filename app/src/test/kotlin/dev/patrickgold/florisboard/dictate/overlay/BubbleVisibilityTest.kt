@@ -181,4 +181,47 @@ class BubbleVisibilityTest {
         assertFalse(reports(state = DictateController.UiState.Idle))
         assertFalse(reports(state = transcribing, previous = recording))
     }
+
+    @Test
+    fun `auto-dim is strictly limited to idle when shown and enabled`() {
+        assertTrue(
+            BubbleVisibility.canAutoDim(
+                added = true,
+                autoDimEnabled = true,
+                state = DictateController.UiState.Idle,
+            ),
+        )
+        assertFalse(
+            BubbleVisibility.canAutoDim(
+                added = false,
+                autoDimEnabled = true,
+                state = DictateController.UiState.Idle,
+            ),
+        )
+        assertFalse(
+            BubbleVisibility.canAutoDim(
+                added = true,
+                autoDimEnabled = false,
+                state = DictateController.UiState.Idle,
+            ),
+        )
+        val nonIdleStates = listOf(
+            recording,
+            DictateController.UiState.Recording(startedAtMs = 0L, paused = true),
+            transcribing,
+            rewording,
+            failed,
+            nudge,
+            interrupted,
+        )
+        for (state in nonIdleStates) {
+            assertFalse(
+                BubbleVisibility.canAutoDim(
+                    added = true,
+                    autoDimEnabled = true,
+                    state = state,
+                ),
+            )
+        }
+    }
 }

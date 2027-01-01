@@ -53,6 +53,17 @@ object BubbleVisibility {
     }
 
     /**
+     * Whether the floating button may auto-dim/shrink right now.
+     * Strictly limited to [DictateController.UiState.Idle] so an active recording/working overlay
+     * can never be scaled down.
+     */
+    fun canAutoDim(
+        added: Boolean,
+        autoDimEnabled: Boolean,
+        state: DictateController.UiState,
+    ): Boolean = added && autoDimEnabled && state is DictateController.UiState.Idle
+
+    /**
      * Whether the button should be on screen right now.
      *
      * [hiddenByOwnKeyboard] is the Dictate keyboard being up without the user having asked for both (it

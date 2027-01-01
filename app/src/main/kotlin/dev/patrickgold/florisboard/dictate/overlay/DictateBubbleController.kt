@@ -494,6 +494,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         if (added) return
         val view = rootView ?: createView().also { rootView = it }
         val visual = skin?.root ?: return
+        resetDimVisualsImmediate()
         val lp = params ?: createParams().also { params = it }
         val vlp = visualParams ?: createVisualParams().also { visualParams = it }
         syncShapeSize() // sizes the touch window to the shape; nothing is on screen yet, so nothing is pushed
@@ -518,16 +519,9 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         val visual = skin?.root
         if (visualAdded && visual != null) runCatching { windowManager.removeView(visual) }
         visualAdded = false
-        // Reset the dim so a re-shown bubble starts fully visible.
-        cancelDim()
-        dimmed = false
+        // Reset the dim so a re-shown bubble starts fully visible and cancel any in-flight dim animator.
+        resetDimVisualsImmediate()
         idleShownPrev = false
-        visual?.apply {
-            alpha = 1f
-            scaleX = 1f
-            scaleY = 1f
-        }
-        betaBadgeView?.alpha = 1f
         hideCancel()
         pauseShowJob?.cancel()
         hidePause()
@@ -1840,7 +1834,11 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
                         prefs.dictate.floatingButtonSnapToEdge.get() -> snapToEdge()
                     }
                     if (moved) rememberCurrentPosition()
-                    scheduleDim() // restart the idle timer after the interaction
+                    if (DictateController.state.value is DictateController.UiState.Idle) {
+                        scheduleDim() // restart the idle timer after the interaction
+                    } else {
+                        cancelDim()
+                    }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -2236,10 +2234,12 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
 
     private fun scheduleDim() {
         cancelDim()
-        if (!prefs.dictate.floatingButtonAutoDim.get()) return
+        if (!BubbleVisibility.canAutoDim(added, prefs.dictate.floatingButtonAutoDim.get(), DictateController.state.value)) return
         dimJob = scope.launch {
             delay(AUTO_DIM_DELAY_MS)
-            if (added && DictateController.state.value is DictateController.UiState.Idle) applyDim(true)
+            if (BubbleVisibility.canAutoDim(added, prefs.dictate.floatingButtonAutoDim.get(), DictateController.state.value)) {
+                applyDim(true)
+            }
         }
     }
 
@@ -2248,11 +2248,36 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         dimJob = null
     }
 
+    /** Cancels any pending/running auto-dim animation and immediately restores full scale and opacity. */
+    private fun resetDimVisualsImmediate() {
+        cancelDim()
+        dimmed = false
+        skin?.root?.apply {
+            animate().cancel()
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+        }
+        betaBadgeView?.apply {
+            animate().cancel()
+            alpha = 1f
+        }
+    }
+
     /** Fades + shrinks the bubble to a small dot (or restores it), pivoting toward the anchored edge. */
     private fun applyDim(dim: Boolean) {
-        if (dimmed == dim) return
+        if (dim && !BubbleVisibility.canAutoDim(added, prefs.dictate.floatingButtonAutoDim.get(), DictateController.state.value)) {
+            return
+        }
+        val view = skin?.root ?: run {
+            if (!dim) dimmed = false
+            return
+        }
+        val needsVisualRestore = !dim && (view.scaleX != 1f || view.scaleY != 1f || view.alpha != 1f)
+        if (dimmed == dim && !needsVisualRestore) return
         dimmed = dim
-        val view = skin?.root ?: return
+        view.animate().cancel()
+        betaBadgeView?.animate()?.cancel()
         // Shrink toward the wall the bubble is on, so the dimmed dot stays put instead of appearing to
         // drift toward the middle. [sideIsRight] is read off the live position while dragging, so it is
         // never stale here. The pivot is the button's wall-side edge *inside the canvas*, which reaches
@@ -2419,6 +2444,11 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     // --- State → visuals -------------------------------------------------------------------------
 
     private fun applyState(state: DictateController.UiState) {
+        if (state !is DictateController.UiState.Idle) {
+            val visual = skin?.root
+            val needsRestore = dimmed || (visual != null && (visual.scaleX != 1f || visual.scaleY != 1f || visual.alpha != 1f))
+            if (needsRestore) resetDimVisualsImmediate()
+        }
         if (holding) return // a transient error/success flash is currently shown
         if (state == lastAppliedState) return // combine re-emits on focus/window churn; ignore no-op repeats
         val active = state is DictateController.UiState.Recording ||
