@@ -2556,7 +2556,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             is DictateController.UiState.Transcribing,
             is DictateController.UiState.Rewording,
             -> Unit // keep the microphone foreground service running
-            else -> service.stopMicForeground()
+            else -> if (!DictateController.isStartingRecording()) service.stopMicForeground()
         }
     }
 

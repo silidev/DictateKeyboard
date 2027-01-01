@@ -984,6 +984,9 @@ object DictateController {
         }
     }
 
+    /** True while [startRecording] is still acquiring audio focus / Bluetooth / microphone. */
+    fun isStartingRecording(): Boolean = startJob?.isCompleted == false
+
     /**
      * True while the recording bar is only still on screen so a discarded mic has somewhere to land.
      * Nothing is being captured any more, so every entry point has to step aside rather than act on a
@@ -4561,9 +4564,11 @@ object DictateController {
      */
     fun stashRecordingOnHide(context: Context) {
         if (foreignDictationInFlight()) return
-        // Keep IME recording alive when the window only hid because the user turned off the display.
+        // Keep IME recording alive when the window only hid because the user turned off the display
+        // or while the IME mic foreground keep-alive is active.
         val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         if (pm != null && !pm.isInteractive) return
+        if (imeMicForegroundHeld) return
         stashRecording(context)
     }
 
