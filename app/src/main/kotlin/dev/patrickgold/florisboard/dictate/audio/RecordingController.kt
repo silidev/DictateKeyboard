@@ -275,6 +275,10 @@ class RecordingController(private val context: Context) {
             source = previous
             rec = acquire(previous, size)
         }
+        if (rec == null && newSource != MediaRecorder.AudioSource.MIC && previous != MediaRecorder.AudioSource.MIC) {
+            source = MediaRecorder.AudioSource.MIC
+            rec = acquire(MediaRecorder.AudioSource.MIC, size)
+        }
         val installed = rec ?: return false
         // Cheap pre-check before the microphone is actually opened: a stop that landed while we were
         // acquiring makes this recorder pointless, and starting it first would open the mic for the
@@ -352,15 +356,25 @@ class RecordingController(private val context: Context) {
             null
         }
         // Reopen a fresh WAV (the base name is now free after the rename) for the continuing recording.
-        val file = File(context.cacheDir, "dictate_audio_${fileSeq.incrementAndGet()}.wav")
+        var file = File(context.cacheDir, "dictate_audio_${fileSeq.incrementAndGet()}.wav")
         raf = try {
             RandomAccessFile(file, "rw").apply {
                 setLength(0)
                 write(ByteArray(WAV_HEADER_SIZE))
                 if (tail != null) write(tail)
             }
-        } catch (_: Throwable) {
-            null
+        } catch (t: Throwable) {
+            Log.e("DictateLatency", "phase=rotateReopenFailed", t)
+            file = File(context.cacheDir, "dictate_audio_retry_${fileSeq.incrementAndGet()}.wav")
+            runCatching {
+                RandomAccessFile(file, "rw").apply {
+                    setLength(0)
+                    write(ByteArray(WAV_HEADER_SIZE))
+                    if (tail != null) write(tail)
+                }
+            }.onFailure { retryErr ->
+                Log.e("DictateLatency", "phase=rotateReopenRetryFailed", retryErr)
+            }.getOrNull()
         }
         outputFile = file
         pcmBytes = if (raf != null) tail?.size?.toLong() ?: 0L else 0L

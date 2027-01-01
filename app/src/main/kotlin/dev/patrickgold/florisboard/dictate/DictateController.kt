@@ -106,6 +106,7 @@ import dev.patrickgold.florisboard.lib.util.AppVersionUtils
 import org.florisboard.lib.kotlin.curlyFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -301,7 +302,11 @@ object DictateController {
 
     private val prefs by FlorisPreferenceStore
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, t ->
+        Log.e(LATENCY_LOG_TAG, "phase=uncaughtCoroutineError", t)
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + scopeExceptionHandler)
 
     private val _state = MutableStateFlow<UiState>(UiState.Idle)
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -807,9 +812,8 @@ object DictateController {
     // left, so re-routing on the first event would only mean re-routing again on the third.
     private const val ROUTE_SETTLE_MS = 250L
 
-    // At most this many handovers per dictation. A route that answers every swap with more silence is
-    // not going to be fixed by a fourth attempt, and repeating it would cut the recording to pieces.
-    private const val MAX_ROUTE_SWAPS = 3
+    // At most this many handovers per dictation for non-silence failures. Silence handovers are not capped.
+    private const val MAX_ROUTE_SWAPS = 20
 
     /**
      * 20 Hz is responsive for a voice indicator while avoiding a display-rate UI loop. Internal because
@@ -2220,7 +2224,11 @@ object DictateController {
         }
 
         if (apiKey.isBlank() && requiresKey(account)) {
-            _state.value = missingCredentialError(context, account)
+            if (canOverwriteState(_state.value, isDetached())) {
+                _state.value = missingCredentialError(context, account)
+            }
+            jobDone.complete(Unit)
+            if (activeTranscribeDone === jobDone) activeTranscribeDone = null
             logFailureAndDrop()
             return
         }
@@ -2229,11 +2237,15 @@ object DictateController {
         if (preset.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE &&
             !LocalModelManager.isInstalled(appContext, model)
         ) {
-            _state.value = UiState.Error(
-                message = context.getString(R.string.dictate__local_model_not_installed_error),
-                kind = DictateApiException.Kind.UNKNOWN,
-                action = ErrorAction.OPEN_SETTINGS,
-            )
+            if (canOverwriteState(_state.value, isDetached())) {
+                _state.value = UiState.Error(
+                    message = context.getString(R.string.dictate__local_model_not_installed_error),
+                    kind = DictateApiException.Kind.UNKNOWN,
+                    action = ErrorAction.OPEN_SETTINGS,
+                )
+            }
+            jobDone.complete(Unit)
+            if (activeTranscribeDone === jobDone) activeTranscribeDone = null
             logFailureAndDrop()
             return
         }
@@ -2254,17 +2266,18 @@ object DictateController {
         }
         // What a held button can still rescue (#270): the recording this request is carrying, for as long
         // as it is in flight. Cleared in the finally below, so the offer disappears with the request.
-        inFlightAudio = if (localEngine) null else audioFile
-        inFlightSeconds = recordedSeconds
-        // Cleared here rather than left to the previous job's teardown, which has not necessarily run yet:
-        // this attempt has no row until it writes one, and a rescue in the meantime must not be handed the
-        // last dictation's (#358).
-        inFlightHistoryId = adoptHistoryId
-        // Nothing for a stop to keep until the job has asked the field (#437).
-        inFlightResend = null
+        if (!isDetached()) {
+            inFlightAudio = if (localEngine) null else audioFile
+            inFlightSeconds = recordedSeconds
+            // Cleared here rather than left to the previous job's teardown, which has not necessarily run yet:
+            // this attempt has no row until it writes one, and a rescue in the meantime must not be handed the
+            // last dictation's (#358).
+            inFlightHistoryId = adoptHistoryId
+            // Nothing for a stop to keep until the job has asked the field (#437).
+            inFlightResend = null
+        }
         // Live prompt is consumed by this transcription only (the next recording is normal again).
-        val live = livePromptArmed
-        livePromptArmed = false
+        val live = if (isDetached()) false else livePromptArmed.also { livePromptArmed = false }
         val unwinding = unwindingTranscribeJob
         unwindingTranscribeJob = null
         val coroutineScheduledNanos = SystemClock.elapsedRealtimeNanos()
@@ -3581,25 +3594,38 @@ object DictateController {
         // turn. Automatic cuts already reset atomically inside LiveSpeechSplitter before invoking us.
         if (!splitterAlreadyReset) segmentVad?.notifyCut()
         scope.launch {
-            val assigned = session.mutex.withLock {
-                if (activeSegmentSession !== session || _state.value !is UiState.Recording) return@withLock null
-                val i = session.nextIndex++
-                val w = withContext(Dispatchers.IO) { recorder?.rotate(cutAtSample) }
-                if (w != null && w.exists() && w.length() > 0L) session.audioFiles[i] = w
-                session.inFlightCount++
-                if (!session.detached) {
-                    _segmentsInFlight.value = session.inFlightCount
-                    _segmentFlushCount.value = _segmentFlushCount.value + 1
+            try {
+                val assigned = session.mutex.withLock {
+                    if (activeSegmentSession !== session || _state.value !is UiState.Recording) return@withLock null
+                    val i = session.nextIndex++
+                    val w = try {
+                        withContext(Dispatchers.IO) { recorder?.rotate(cutAtSample) }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (t: Throwable) {
+                        Log.e(LATENCY_LOG_TAG, "phase=rotateError idx=$i", t)
+                        null
+                    }
+                    if (w != null && w.exists() && w.length() > 0L) session.audioFiles[i] = w
+                    session.inFlightCount++
+                    if (!session.detached) {
+                        _segmentsInFlight.value = session.inFlightCount
+                        _segmentFlushCount.value = _segmentFlushCount.value + 1
+                    }
+                    i to w
+                } ?: return@launch
+                val (idx, wav) = assigned
+                if (wav != null && wav.exists() && wav.length() > 0L) {
+                    launchSegmentTranscription(appContext, session, idx, wav)
+                } else {
+                    // Nothing captured since the last cut (e.g. a double tap): keep the index sequence
+                    // contiguous so the ordered drain never stalls.
+                    onSegmentResult(appContext, session, idx, "")
                 }
-                i to w
-            } ?: return@launch
-            val (idx, wav) = assigned
-            if (wav != null && wav.exists() && wav.length() > 0L) {
-                launchSegmentTranscription(appContext, session, idx, wav)
-            } else {
-                // Nothing captured since the last cut (e.g. a double tap): keep the index sequence
-                // contiguous so the ordered drain never stalls.
-                onSegmentResult(appContext, session, idx, "")
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                Log.e(LATENCY_LOG_TAG, "phase=flushSegmentError", t)
             }
         }
     }
@@ -3625,6 +3651,14 @@ object DictateController {
 
     /** Cancelled segmented dictations keep history but never attempt field insertion or failure alerts. */
     internal fun shouldCommitSegmentedResult(cancelled: Boolean): Boolean = !cancelled
+
+    /** Detached background jobs and any job while recording is active must never overwrite [state]. */
+    internal fun canOverwriteState(current: UiState, isDetached: Boolean): Boolean =
+        !isDetached && current !is UiState.Recording
+
+    /** Silence glitches must never abort an active recording even if route recovery fails. */
+    internal fun shouldAbortRecordingOnRouteLoss(reason: String, swapSucceeded: Boolean): Boolean =
+        !swapSucceeded && reason != "silence"
 
     /**
      * Aborts whichever operation is currently active from an overlay abort button:
@@ -3725,15 +3759,23 @@ object DictateController {
 
     private fun launchSegmentTranscription(appContext: Context, session: SegmentedSession, idx: Int, wav: File) {
         val job = scope.launch {
-            // Best-effort cross-segment continuity: bias the recognizer with what's been said so far.
-            val continuity = session.transcript.toString()
-            // One retry before giving up. A still-failed segment leaves a gap in the text, and marks the
-            // dictation incomplete, so the end keeps the whole recording (see [finalizeSegmentedEnd]). The WAV
-            // stays until that end either way: it is merged there or deleted with the rest.
-            val segment = transcribeSegmentRaw(appContext, session, wav, continuity)
-                ?: transcribeSegmentRaw(appContext, session, wav, continuity)
-            if (segment == null && !session.cancelled) session.incomplete = true
-            onSegmentResult(appContext, session, idx, segment?.text ?: "", segment?.fallbackEngine)
+            try {
+                // Best-effort cross-segment continuity: bias the recognizer with what's been said so far.
+                val continuity = session.transcript.toString()
+                // One retry before giving up. A still-failed segment leaves a gap in the text, and marks the
+                // dictation incomplete, so the end keeps the whole recording (see [finalizeSegmentedEnd]). The WAV
+                // stays until that end either way: it is merged there or deleted with the rest.
+                val segment = transcribeSegmentRaw(appContext, session, wav, continuity)
+                    ?: transcribeSegmentRaw(appContext, session, wav, continuity)
+                if (segment == null && !session.cancelled) session.incomplete = true
+                onSegmentResult(appContext, session, idx, segment?.text ?: "", segment?.fallbackEngine)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                Log.e(LATENCY_LOG_TAG, "phase=segmentJobError idx=$idx", t)
+                if (!session.cancelled) session.incomplete = true
+                runCatching { onSegmentResult(appContext, session, idx, "") }
+            }
         }
         session.jobs.add(job)
         job.invokeOnCompletion { session.jobs.remove(job) }
@@ -3771,20 +3813,24 @@ object DictateController {
                         if (!session.detached) _interimText.value = session.transcript.toString()
                         continue
                     }
-                    val outSink = sink(appContext)
-                    // Segments never revise each other, so edited ones simply stay the user's, and the
-                    // preview starts afresh at the cursor with this one (#421).
-                    handOverIfEdited(outSink, session.shown, session.shownTranscript) { session.handedOver = it }
-                    val own = TranscriptHandover.continuation(session.handedOver, session.transcript.toString())
-                    val prev = session.shown.toString()
-                    // The first segment is the one that meets the field's own text (#443, #476).
-                    if (prev.isEmpty()) session.seam = seamFor(appContext, own)
-                    val body = session.seam.body(own)
-                    val full = session.seam.lead + body + session.seam.trail(body)
-                    runCatching { outSink.setDictationPreview(full, prev) }
-                    session.shown.setLength(0)
-                    session.shown.append(full)
-                    session.shownTranscript = session.transcript.toString()
+                    runCatching {
+                        val outSink = sink(appContext)
+                        // Segments never revise each other, so edited ones simply stay the user's, and the
+                        // preview starts afresh at the cursor with this one (#421).
+                        handOverIfEdited(outSink, session.shown, session.shownTranscript) { session.handedOver = it }
+                        val own = TranscriptHandover.continuation(session.handedOver, session.transcript.toString())
+                        val prev = session.shown.toString()
+                        // The first segment is the one that meets the field's own text (#443, #476).
+                        if (prev.isEmpty()) session.seam = seamFor(appContext, own)
+                        val body = session.seam.body(own)
+                        val full = session.seam.lead + body + session.seam.trail(body)
+                        outSink.setDictationPreview(full, prev)
+                        session.shown.setLength(0)
+                        session.shown.append(full)
+                        session.shownTranscript = session.transcript.toString()
+                    }.onFailure {
+                        Log.w(LATENCY_LOG_TAG, "phase=segmentPreviewError idx=$idx", it)
+                    }
                 }
             }
             session.inFlightCount--
@@ -3917,6 +3963,7 @@ object DictateController {
         )
         val kept = !sensitive && retainFailedAudio(merged, wasLive = false, recordedSeconds, historyId = historyId)
         if (!kept) merged.delete()
+        if (_state.value is UiState.Recording) return
         // Straight from Transcribing, never through Idle (see [stopTranscription]).
         _state.value = when {
             abandoned && kept -> UiState.Error(
@@ -5022,6 +5069,7 @@ object DictateController {
             total > RATE_THRESHOLD_SECONDS && total <= DONATE_THRESHOLD_SECONDS && !prefs.dictate.hasRated.get() -> PromoKind.RATE
             else -> return
         }
+        if (_state.value !is UiState.Idle) return
         _state.value = UiState.Promo(kind)
     }
 
@@ -5045,6 +5093,7 @@ object DictateController {
             return false
         }
         if (now < dueAt) return false
+        if (_state.value !is UiState.Idle) return false
         _state.value = UiState.Promo(PromoKind.SAYOVA)
         return true
     }
@@ -5083,6 +5132,7 @@ object DictateController {
             id == providerId && ModelCatalog.retirement(id, chosenModel) == retirement
         }.second.trim()
         shownRetirementKey = retirement.key(providerId)
+        if (_state.value !is UiState.Idle) return false
         _state.value = UiState.Promo(
             PromoKind.RETIRING_MODEL,
             message = ModelRetirementText.short(context, provider, model, retirement),
@@ -5123,6 +5173,7 @@ object DictateController {
         val minutesLeft = account.balanceSeconds.takeIf { it >= 0 }?.div(60) ?: return false
         if (minutesLeft > LOW_CREDIT_MINUTES) return false
 
+        if (_state.value !is UiState.Idle) return false
         scope.launch { prefs.dictate.cloudLowCreditNudged.set(true) }
         _state.value = UiState.Promo(PromoKind.LOW_CREDIT)
         return true
@@ -5865,11 +5916,8 @@ object DictateController {
                     .build()
             )
             .setOnAudioFocusChangeListener { change ->
-                if (change == AudioManager.AUDIOFOCUS_LOSS) {
-                    // Another app permanently took focus: pause the recording so we don't fight it.
-                    val current = _state.value
-                    if (current is UiState.Recording && !current.paused) togglePause(context)
-                }
+                // Never auto-pause on audio focus loss: notifications or other apps must not silently stop capture.
+                Log.i(LATENCY_LOG_TAG, "phase=audioFocusChange change=$change")
             }
             .build()
         focusRequest = request
@@ -5975,7 +6023,7 @@ object DictateController {
         // different source with no handover logged at all, which no reading of this code explains.
         val declined = when {
             _state.value !is UiState.Recording -> "notRecording"
-            routeSwaps >= MAX_ROUTE_SWAPS -> "capped"
+            reason != "silence" && routeSwaps >= MAX_ROUTE_SWAPS -> "capped"
             routeChangeJob?.isActive == true -> "inFlight"
             recorder == null -> "noRecorder"
             else -> null
@@ -5991,44 +6039,59 @@ object DictateController {
         Log.i(LATENCY_LOG_TAG, "phase=routeLost reason=$reason accepted")
         routeChangeJob = scope.launch {
             val startedAt = SystemClock.elapsedRealtime()
-            // Removals arrive in bursts — one disconnect is several events — and the audio service needs a
-            // moment to settle on what is left. Decide once, after the dust, not once per event.
-            delay(ROUTE_SETTLE_MS)
-            // Logged rather than returned silently: these two are the difference between "we decided not
-            // to" and "we never got here", and telling those apart from the outside is impossible.
-            val activeRecorder = recorder
-            if (activeRecorder == null || _state.value !is UiState.Recording) {
-                Log.i(
+            val delays = listOf(ROUTE_SETTLE_MS, 500L, 1000L, 1500L)
+            var continued = false
+            var lastSource: Int? = null
+            var activeRecorder: RecordingController? = null
+            for ((attempt, waitMs) in delays.withIndex()) {
+                delay(waitMs)
+                val currentRecorder = recorder
+                if (currentRecorder == null || _state.value !is UiState.Recording) {
+                    Log.i(
+                        LATENCY_LOG_TAG,
+                        "phase=routeSwap reason=$reason attempt=$attempt outcome=abandoned " +
+                            "recorder=${currentRecorder != null} state=${_state.value::class.simpleName}",
+                    )
+                    return@launch
+                }
+                activeRecorder = currentRecorder
+                btRouter?.deactivate()
+                btRouter = null
+                val preferredSource = runCatching { setupBluetoothIfEnabled(appContext) }.getOrNull()
+                val source = if (attempt >= 1 || preferredSource == null) {
+                    MediaRecorder.AudioSource.MIC
+                } else {
+                    preferredSource
+                }
+                lastSource = source
+                continued = currentRecorder.swapSource(source)
+                if (continued) {
+                    routeSwaps++
+                    break
+                }
+                Log.w(
                     LATENCY_LOG_TAG,
-                    "phase=routeSwap reason=$reason outcome=abandoned " +
-                        "recorder=${activeRecorder != null} state=${_state.value::class.simpleName}",
+                    "phase=routeSwap reason=$reason attempt=$attempt outcome=retry source=$source",
                 )
-                return@launch
             }
-            // Re-run the routing decision from scratch rather than assuming what is left: with the
-            // Bluetooth headset gone this hands back the user's own local source, which is exactly the
-            // route the dictation should continue on.
-            btRouter?.deactivate()
-            btRouter = null
-            val source = runCatching { setupBluetoothIfEnabled(appContext) }.getOrNull()
-            val continued = source != null && activeRecorder.swapSource(source)
-            if (continued) routeSwaps++
-            // A handover is invisible by design — a short gap and the dictation goes on — which also makes
-            // it impossible to tell from "nothing happened" when testing it. The audio source is a
-            // platform constant, so this says which route took over without saying anything about the user.
             Log.i(
                 LATENCY_LOG_TAG,
-                "phase=routeSwap reason=$reason outcome=${if (continued) "continued" else "ended"} " +
-                    "source=$source swaps=$routeSwaps phaseMs=${SystemClock.elapsedRealtime() - startedAt}",
+                "phase=routeSwap reason=$reason outcome=${if (continued) "continued" else "failed"} " +
+                    "source=$lastSource swaps=$routeSwaps phaseMs=${SystemClock.elapsedRealtime() - startedAt}",
             )
             if (continued) return@launch
+            if (!shouldAbortRecordingOnRouteLoss(reason, swapSucceeded = false)) {
+                Log.w(LATENCY_LOG_TAG, "phase=routeSwap reason=$reason keptRecordingAlive=true")
+                return@launch
+            }
             // Re-check before ending it: the handover can take the best part of a second, and a stop that
-            // arrived in the meantime has already finalized this dictation. Stopping it a second time
-            // finds no recorder, and would replace the running transcription with "no audio".
+            // arrived in the meantime has already finalized this dictation.
             if (_state.value !is UiState.Recording || recorder !== activeRecorder) return@launch
-            // Nothing left to record from. Everything spoken up to the handover is already in the WAV, so
-            // end the dictation the way the stop button would: the user keeps what was captured, and we
-            // never hand them a transcript of silence we knew we were recording.
+            Toast.makeText(
+                appContext,
+                appContext.getString(R.string.dictate__error_recording_failed, reason),
+                Toast.LENGTH_LONG,
+            ).show()
             stopAndTranscribe(appContext)
         }
     }
