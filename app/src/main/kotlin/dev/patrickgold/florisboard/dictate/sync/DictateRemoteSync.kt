@@ -189,6 +189,15 @@ object DictateRemoteSync {
             if (cmd.id.isBlank() || cmd.id in applied) continue
             val res = when (cmd.op.lowercase()) {
                 "reset" -> DictatePrefBridge.resetValue(prefs, cmd.key)
+                "set_prompt_id_by_name" -> {
+                    val target = PromptsDatabaseHelper.getInstance(context).getAll()
+                        .firstOrNull { it.name.equals(cmd.value, ignoreCase = true) }
+                    if (target == null) {
+                        Result.failure(NoSuchElementException("Prompt not found: '${cmd.value}'"))
+                    } else {
+                        DictatePrefBridge.setValue(prefs, cmd.key, target.id.toString())
+                    }
+                }
                 else -> DictatePrefBridge.setValue(prefs, cmd.key, cmd.value)
             }
             res.onSuccess {
