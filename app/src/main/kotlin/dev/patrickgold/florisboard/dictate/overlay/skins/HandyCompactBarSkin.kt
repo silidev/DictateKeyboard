@@ -396,13 +396,20 @@ internal class HandyCompactBarSkin(
     private fun showMinimizedRestoreButton() {
         stopSpin()
         stopPartialSpin()
-        val circleColor = if (mode == Mode.RECORDING) {
-            host.color(R.color.dictate_overlay_recording)
+        val isRecording = mode == Mode.RECORDING
+        val isPaused = (lastAppliedUiState as? DictateController.UiState.Recording)?.paused == true
+        val circleColor = when {
+            isRecording && isPaused -> pausedAmberColor
+            isRecording -> host.color(R.color.dictate_overlay_recording)
+            else -> host.accentColor
+        }
+        val iconRes = if (isRecording) {
+            DictateCompactBarModel.pauseIconRes(paused = isPaused)
         } else {
-            host.accentColor
+            R.drawable.ic_dictate_overlay_restore
         }
         applyBarStyle(active = false, circleColor = circleColor)
-        showSingleCircleIcon(R.drawable.ic_dictate_overlay_restore, circleColor)
+        showSingleCircleIcon(iconRes, circleColor)
     }
 
     override fun onEditableFocusChanged(focused: Boolean) {
@@ -423,7 +430,11 @@ internal class HandyCompactBarSkin(
     override fun onTapAt(localX: Float, localY: Float): Boolean {
         if (mode == Mode.IDLE || mode == Mode.FLASH) return false
         if (minimized) {
-            actions.setMinimized(false)
+            if (mode == Mode.RECORDING) {
+                actions.togglePause()
+            } else {
+                actions.setMinimized(false)
+            }
             return true
         }
         val rowW = barRow.width
@@ -640,7 +651,13 @@ internal class HandyCompactBarSkin(
         partialSpinAnim?.cancel()
         partialSpinAnim = null
         sendBtn.rotation = 0f
-        sendBtn.setImageResource(R.drawable.ic_dictate_overlay_transcribe)
+        if (autoSplitEnabled) {
+            sendBtn.setImageResource(R.drawable.ic_dictate_overlay_minimize)
+            sendBtn.imageTintList = ColorStateList.valueOf(primaryTextColor)
+        } else {
+            sendBtn.setImageResource(R.drawable.ic_dictate_overlay_transcribe)
+            sendBtn.imageTintList = ColorStateList.valueOf(host.accentColor)
+        }
     }
 
     /** Horizontal dB level meter with peak-hold indicator matching HandyASR's RecordingOverlay. */

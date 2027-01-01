@@ -1958,6 +1958,13 @@
     <string name="dictate__floating_button_show_when_field" comment="Choice: the floating button appears as soon as a text field is focused, even before any keyboard opens">As soon as a text field is selected</string>
     <string name="dictate__floating_button_show_when_keyboard" comment="Choice: the floating button appears only while an on-screen keyboard (any keyboard) is open">Only while a keyboard is open</string>
     <string name="dictate__floating_button_show_when_dictate_keyboard" comment="Choice: like “as soon as a text field is selected”, and also while the Dictate keyboard itself is open (normally hidden then, as it has its own mic key)">Also with the Dictate keyboard</string>    <string name="dictate__floating_button_apps_title" comment="Row that opens the per-app visibility screen for the floating button">App visibility</string>
+    <string name="dictate__floating_button_show_when_always" comment="Choice: keep the floating button visible even when no text field is focused">Always visible</string>
+    <string name="dictate__floating_button_hide_keyboard_shift_title" comment="Toggle to hide keyboard and shift overlay down when starting recording">Hide keyboard &amp; shift down</string>
+    <string name="dictate__floating_button_hide_keyboard_shift_summary" comment="Summary for hide keyboard and shift overlay toggle">Hides the open keyboard on recording start and shifts the overlay down by its height</string>
+    <string name="dictate__smoothing_prompt_title" comment="Setting picking which prompt ID runs on Stop + Smooth dictation">Smoothing prompt</string>
+    <string name="dictate__smoothing_prompt_none" comment="Option when no smoothing prompt is assigned">None (not set)</string>
+    <string name="dictate__smoothing_prompt_unset_toast" comment="Toast when Stop + Smooth dictation is tapped without a configured prompt">No smoothing prompt configured in Rewording settings</string>
+    <string name="dictate__qs_tile_label" comment="Quick Settings tile label">Dictate</string>
     <string name="dictate__floating_button_apps_summary_all" comment="Summary of the app-visibility row when no filter is set">In every app</string>
     <string name="dictate__floating_button_apps_summary_only" comment="Summary of the app-visibility row in allow-list mode; {n} is the number of chosen apps">Only in {n} apps</string>
     <string name="dictate__floating_button_apps_summary_except" comment="Summary of the app-visibility row in block-list mode; {n} is the number of chosen apps">Everywhere except {n} apps</string>
@@ -1997,6 +2004,15 @@
     <string name="dictate__floating_button_shake_flush_title" comment="Setting title: trigger intermediate transcription with light shake">Shake (flick) to transcribe segment</string>
     <string name="dictate__floating_button_shake_flush_summary" comment="Setting summary: trigger intermediate transcription with light shake">Give the phone a light back-and-forth flick while recording to transcribe the current segment</string>
     <string name="dictate__overlay_auto_split_on" comment="Overlay menu toggle label when Auto-Split is enabled">Auto-Split: On</string>
+    <string name="dictate__overlay_stop" comment="Overlay recording menu: stop recording">Stop</string>
+    <string name="dictate__overlay_stop_auto_send" comment="Overlay recording menu: stop recording and press Enter">Stop + Auto-send</string>
+    <string name="dictate__overlay_stop_smooth" comment="Overlay recording menu: stop recording and run smoothing prompt">Stop + Smooth</string>
+    <string name="dictate__overlay_restore_all_buttons" comment="Overlay recording menu: restore compact bar from minimized mode">Restore all buttons</string>
+    <string name="dictate__overlay_snippets_menu" comment="Overlay menu entry opening searchable snippets picker">Snippets…</string>
+    <string name="dictate__overlay_snippets_search_hint" comment="Search box placeholder in overlay snippets picker">Search snippets…</string>
+    <string name="dictate__overlay_snippets_empty" comment="Empty state in overlay snippets picker">No snippets found</string>
+    <string name="dictate__overlay_snippets_manage" comment="Action at bottom of snippets picker to open prompts editor">Manage snippets…</string>
+    <string name="dictate__overlay_snippet_copied" comment="Toast when snippet could not be inserted directly">Snippet copied to clipboard</string>
     <string name="dictate__overlay_auto_split_off" comment="Overlay menu toggle label when Auto-Split is disabled">Auto-Split: Off</string>
     <string name="dictate__overlay_insert" comment="Overlay menu item to re-insert the last dictation">Insert</string>
     <string name="dictate__overlay_paste_last" comment="Overlay menu item to re-insert the last dictation">Paste last</string>

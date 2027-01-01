@@ -132,6 +132,29 @@ fun DictateRewordingScreen() = FlorisScreen {
             summary = stringRes(R.string.dictate__auto_formatting_summary),
         )
 
+        val smoothingPromptChoices by produceState(initialValue = emptyList<Pair<Int, String>>(), context) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    PromptsDatabaseHelper.getInstance(context).getAll()
+                        .filter { !it.name.isNullOrBlank() }
+                        .map { it.id to it.name.orEmpty() }
+                }.getOrDefault(emptyList())
+            }
+        }
+        val smoothingNoneLabel = stringRes(R.string.dictate__smoothing_prompt_none)
+        ListPreference(
+            prefs.dictate.smoothingPromptId,
+            icon = Icons.Default.AutoFixHigh,
+            modifier = Modifier.settingsSearchAnchor("dictate__smoothing_prompt_title"),
+            title = stringRes(R.string.dictate__smoothing_prompt_title),
+            entries = listPrefEntries {
+                entry(-1, smoothingNoneLabel)
+                smoothingPromptChoices.forEach { (id, name) ->
+                    entry(id, name)
+                }
+            },
+        )
+
         // Reasoning effort used to be set here, once for every provider. Its words belong to the model, so
         // since 2026-11-04 it is set in each provider account, beside the rewording model.
 

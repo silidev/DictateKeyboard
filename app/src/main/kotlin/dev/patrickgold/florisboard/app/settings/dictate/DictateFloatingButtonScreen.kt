@@ -208,7 +208,19 @@ fun DictateFloatingButtonScreen() = FlorisScreen {
                         DictateFloatingButtonShowWhen.ALSO_WITH_DICTATE_KEYBOARD,
                         stringRes(R.string.dictate__floating_button_show_when_dictate_keyboard),
                     )
+                    entry(
+                        DictateFloatingButtonShowWhen.ALWAYS,
+                        stringRes(R.string.dictate__floating_button_show_when_always),
+                    )
                 },
+            )
+
+            SwitchPreference(
+                prefs.dictate.floatingButtonHideKeyboardShift,
+                icon = Icons.Default.Keyboard,
+                modifier = Modifier.settingsSearchAnchor("dictate__floating_button_hide_keyboard_shift_title"),
+                title = stringRes(R.string.dictate__floating_button_hide_keyboard_shift_title),
+                summary = stringRes(R.string.dictate__floating_button_hide_keyboard_shift_summary),
             )
 
             // Where it may appear at all (issue #392), directly under the other "where" switch: a

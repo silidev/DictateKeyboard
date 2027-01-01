@@ -242,6 +242,8 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
     private var dimJob: Job? = null
     private var dimmed = false
     private var overlayMinimized = false
+    /** Original Y coordinate before hiding the keyboard and shifting the overlay down on recording start. */
+    private var keyboardShiftSavedY: Int? = null
     private var idleShownPrev = false
 
     /** The state of the previous emission, used to tell a successful finish (busy → idle) from a cancel. */
@@ -423,6 +425,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
                     recognitionActive = recogActive,
                     screenOn = screenOn,
                     allowedInApp = appAllowed,
+                    alwaysShow = showWhen.alwaysShow,
                 )
                 // Read before this emission shows or hides the button: a failure ends what pinned it, so
                 // the button may be leaving with this very state (see [reportTerminalState]).
@@ -458,6 +461,9 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
                     justDictated = true
                 }
                 manageUndo(state, show)
+                if (!BubbleVisibility.pinsBubble(state)) {
+                    restoreKeyboardShiftIfNeeded()
+                }
                 reportTerminalState(state, wasShown, dictateKeyboardShown)
                 // Auto-dim only while idle and shown; restore (and stop the timer) otherwise.
                 val idleShown = state is DictateController.UiState.Idle && show
@@ -1087,7 +1093,18 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             ) {
                 hidePromptMenu()
                 vibrateTapIfEnabled()
-                DictateController.toggleAutoSplit(context)
+                DictateController.toggleAutoSplit(context, temporary = true)
+            },
+            rowParams(),
+        )
+        list.addView(
+            menuItem(
+                context.getString(R.string.dictate__overlay_snippets_menu),
+                R.drawable.ic_dictate_prompt_snippet,
+                bold = false,
+            ) {
+                hidePromptMenu()
+                showSnippetsPickerMenu(prompts)
             },
             rowParams(),
         )
@@ -1372,33 +1389,63 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         }
         val iconColor = color(R.color.dictate_overlay_icon)
         val discardColor = color(R.color.dictate_overlay_recording)
+        val accent = prefs.dictate.floatingButtonColor.get().toArgb()
+        // Unified order (2a): 1. Stop, 2. Stop + Auto-Send, 3. Stop + Smooth dictation.
+        menuRow(
+            context.getString(R.string.dictate__overlay_stop),
+            R.drawable.ic_dictate_overlay_stop,
+            iconColor,
+            bold = true,
+        ) {
+            vibrateTapIfEnabled()
+            onTap()
+        }
+        menuRow(
+            context.getString(R.string.dictate__overlay_stop_auto_send),
+            R.drawable.ic_dictate_overlay_enter,
+            iconColor,
+            bold = true,
+        ) {
+            vibrateTapIfEnabled()
+            DictateController.stopRecordingAndEnter(context)
+        }
+        menuRow(
+            context.getString(R.string.dictate__overlay_stop_smooth),
+            R.drawable.ic_dictate_prompt_auto,
+            accent,
+            bold = true,
+        ) {
+            vibrateTapIfEnabled()
+            DictateController.stopRecordingAndSmooth(context)
+        }
+        list.addView(menuDivider(), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(1).coerceAtLeast(1),
+        ).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(4)
+        })
+        if (overlayMinimized) {
+            menuRow(
+                context.getString(R.string.dictate__overlay_restore_all_buttons),
+                R.drawable.ic_dictate_overlay_restore,
+                iconColor,
+                bold = false,
+            ) {
+                barActions.setMinimized(false)
+            }
+        }
         val autoOn = prefs.dictate.longformMode.get() == DictateLongformMode.AUTO
         menuRow(
             context.getString(
                 if (autoOn) R.string.dictate__overlay_auto_split_on else R.string.dictate__overlay_auto_split_off,
             ),
             if (autoOn) R.drawable.ic_dictate_overlay_check else R.drawable.ic_dictate_overlay_transcribe,
-            if (autoOn) prefs.dictate.floatingButtonColor.get().toArgb() else iconColor,
+            if (autoOn) accent else iconColor,
             bold = autoOn,
         ) {
             vibrateTapIfEnabled()
-            DictateController.toggleAutoSplit(context)
-        }
-        menuRow(
-            context.getString(R.string.dictate__overlay_insert),
-            R.drawable.ic_dictate_overlay_paste,
-            iconColor,
-            bold = false,
-        ) {
-            DictateController.reinsertLastDictationFromOverlay()
-        }
-        menuRow(
-            context.getString(R.string.dictate__history_title),
-            R.drawable.ic_dictate_history,
-            iconColor,
-            bold = false,
-        ) {
-            showHistoryAndPasteMenu()
+            DictateController.toggleAutoSplit(context, temporary = true)
         }
         list.addView(menuDivider(), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1443,6 +1490,153 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         )
+        menuView = scrim
+        runCatching {
+            service.noteOwnWindowChange()
+            windowManager.addView(scrim, lp)
+            menuAdded = true
+        }
+    }
+
+    private fun showSnippetsPickerMenu(allPrompts: List<PromptModel>) {
+        if (menuAdded) {
+            hidePromptMenu()
+            return
+        }
+        val snippets = allPrompts.mapNotNull { p ->
+            val body = p.snippetBody() ?: return@mapNotNull null
+            Triple(p, body, p.name.orEmpty())
+        }
+        val iconColor = color(R.color.dictate_overlay_icon)
+        val surfaceColor = color(R.color.dictate_overlay_menu_surface)
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = dp(12)
+            setPadding(p, p, p, p)
+        }
+        val searchBox = android.widget.EditText(context).apply {
+            hint = context.getString(R.string.dictate__overlay_snippets_search_hint)
+            setTextColor(iconColor)
+            setHintTextColor(ColorUtils.setAlphaComponent(iconColor, 140))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            isSingleLine = true
+            val hz = dp(12)
+            val vt = dp(8)
+            setPadding(hz, vt, hz, vt)
+            background = roundedRect(ColorUtils.setAlphaComponent(iconColor, 18), dpf(10f))
+        }
+        container.addView(searchBox, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(8) })
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        fun render(query: String) {
+            list.removeAllViews()
+            val q = query.trim().lowercase()
+            val filtered = if (q.isEmpty()) snippets else snippets.filter { (p, body, name) ->
+                name.lowercase().contains(q) || body.lowercase().contains(q) ||
+                    p.trigger.orEmpty().lowercase().contains(q)
+            }
+            if (filtered.isEmpty()) {
+                list.addView(TextView(context).apply {
+                    text = context.getString(R.string.dictate__overlay_snippets_empty)
+                    setTextColor(ColorUtils.setAlphaComponent(iconColor, 160))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setPadding(dp(12), dp(14), dp(12), dp(14))
+                })
+                return
+            }
+            filtered.forEach { (_, body, name) ->
+                val display = if (name.isNotBlank()) "$name\n$body" else body
+                list.addView(TextView(context).apply {
+                    text = display
+                    setTextColor(iconColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    maxLines = 3
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_dictate_prompt_snippet, 0, 0, 0)
+                    compoundDrawablePadding = dp(10)
+                    TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(iconColor))
+                    setOnClickListener {
+                        hidePromptMenu()
+                        vibrateTapIfEnabled()
+                        DictateController.insertSnippetFromOverlay(context, body)
+                    }
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ))
+            }
+        }
+        render("")
+        searchBox.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                render(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        val maxHeight = (screenHeight() * 0.50f).toInt()
+        val scroll = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(
+                    widthMeasureSpec,
+                    MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST),
+                )
+            }
+        }.apply { addView(list) }
+        container.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+        container.addView(menuDivider(), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(1).coerceAtLeast(1),
+        ).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(4)
+        })
+        container.addView(TextView(context).apply {
+            text = context.getString(R.string.dictate__overlay_snippets_manage)
+            setTextColor(prefs.dictate.floatingButtonColor.get().toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(12), dp(10), dp(12), dp(8))
+            setOnClickListener {
+                hidePromptMenu()
+                openSettingsScreen("settings/dictate/prompts")
+            }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+        val cardWidth = (screenWidth() * 0.88f).toInt()
+        val card = FrameLayout(context).apply {
+            background = roundedRect(surfaceColor, dpf(16f))
+            clipToOutline = true
+            isClickable = true
+            elevation = dpf(8f)
+            addView(container, FrameLayout.LayoutParams(cardWidth, FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val scrim = FrameLayout(context).apply {
+            setBackgroundColor(0x44000000)
+            setOnClickListener { hidePromptMenu() }
+            addView(card, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ))
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
         menuView = scrim
         runCatching {
             service.noteOwnWindowChange()
@@ -2351,9 +2545,38 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
      * so recorded a spoken instruction with no promotion at all — the tap was the only path that had ever
      * been given one.
      */
+    private fun hideKeyboardAndShiftDown() {
+        if (!prefs.dictate.floatingButtonHideKeyboardShift.get()) return
+        val imeHeight = DictateAccessibilityService.hideKeyboardAndMeasureHeight()
+        val blp = params ?: return
+        if (imeHeight <= 0) return
+        if (keyboardShiftSavedY == null) keyboardShiftSavedY = blp.y
+        val bh = rootView?.height?.takeIf { it > 0 } ?: skin?.shapeHeight ?: 0
+        val maxY = (screenHeight() - bh).coerceAtLeast(0)
+        blp.y = (blp.y + imeHeight).coerceIn(0, maxY)
+        if (added) {
+            pushBubble()
+            positionSideButtons()
+        }
+    }
+
+    private fun restoreKeyboardShiftIfNeeded() {
+        val savedY = keyboardShiftSavedY ?: return
+        keyboardShiftSavedY = null
+        val blp = params ?: return
+        val bh = rootView?.height?.takeIf { it > 0 } ?: skin?.shapeHeight ?: 0
+        val maxY = (screenHeight() - bh).coerceAtLeast(0)
+        blp.y = savedY.coerceIn(0, maxY)
+        if (added) {
+            pushBubble()
+            positionSideButtons()
+        }
+    }
+
     private inline fun startingDictation(start: () -> Unit) {
         cancelPendingFocusInsert()
         if (DictateController.canStartRecording()) {
+            hideKeyboardAndShiftDown()
             service.startMicForeground()
             weStartedDictation = true
             captureDictationScreenshot()

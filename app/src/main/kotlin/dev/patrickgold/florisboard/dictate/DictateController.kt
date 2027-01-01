@@ -1024,6 +1024,61 @@ object DictateController {
     }
 
     /**
+     * Stops an active recording, enqueues the configured smoothing prompt (`prefs.dictate.smoothingPromptId`),
+     * and transcribes + rewords the finished transcript. Falls back to normal stop with a toast if unset.
+     */
+    fun stopRecordingAndSmooth(context: Context) {
+        if (discardingBar) return
+        if (_state.value !is UiState.Recording) return
+        val promptId = prefs.dictate.smoothingPromptId.get()
+        if (promptId < 0) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.dictate__smoothing_prompt_unset_toast),
+                Toast.LENGTH_SHORT,
+            ).show()
+            stopAndTranscribe(context)
+            return
+        }
+        val appContext = context.applicationContext
+        scope.launch {
+            val prompt = withContext(Dispatchers.IO) {
+                runCatching { promptsDb(appContext).getAll().firstOrNull { it.id == promptId } }.getOrNull()
+            }
+            if (prompt == null) {
+                Toast.makeText(
+                    appContext,
+                    appContext.getString(R.string.dictate__smoothing_prompt_unset_toast),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } else if (_pendingPrompts.value.none { it.id == prompt.id }) {
+                _pendingPrompts.value = _pendingPrompts.value + prompt
+            }
+            stopAndTranscribe(appContext)
+        }
+    }
+
+    /** Inserts a literal snippet text into the currently focused field via the overlay sink. */
+    fun insertSnippetFromOverlay(context: Context, text: String) {
+        if (text.isEmpty()) return
+        val appContext = context.applicationContext
+        scope.launch {
+            val ok = runCatching { sink(appContext).commitText(text) }.getOrDefault(false)
+            if (!ok) {
+                runCatching {
+                    val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Snippet", text))
+                }
+                Toast.makeText(
+                    appContext,
+                    appContext.getString(R.string.dictate__overlay_snippet_copied),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    /**
      * Toggles whether Enter is pressed after the in-flight transcription or rewording commits its text.
      * Active only while [UiState.Transcribing] or [UiState.Rewording].
      */
@@ -2026,6 +2081,7 @@ object DictateController {
         forceLocal: Boolean = false,
         sendEnter: Boolean = false,
     ) {
+        restoreTempAutoSplit()
         val effectiveSendEnter = sendEnter || prefs.dictate.autoEnter.get()
         _pendingSendEnter.value = effectiveSendEnter
         setPushToTalk(phase = PushToTalkPhase.NONE)
@@ -3545,11 +3601,23 @@ object DictateController {
         flushSegment(context, splitterAlreadyReset = false)
     }
 
+    /** Tracks whether Auto-Split was temporarily turned off from the overlay menu (reverts on stop). */
+    private var autoSplitTempDisabled = false
+
+    private fun restoreTempAutoSplit() {
+        if (!autoSplitTempDisabled) return
+        autoSplitTempDisabled = false
+        scope.launch {
+            prefs.dictate.longformMode.set(DictateLongformMode.AUTO)
+        }
+    }
+
     /**
      * Toggles [DictateLongformMode] between [DictateLongformMode.AUTO] and [DictateLongformMode.MANUAL]
      * and starts or stops the live VAD splitter immediately when a segmented recording is running.
+     * When [temporary] is true and Auto-Split is being turned off, it reverts to AUTO on the next stop.
      */
-    fun toggleAutoSplit(context: Context) {
+    fun toggleAutoSplit(context: Context, temporary: Boolean = false) {
         val appContext = context.applicationContext
         val current = prefs.dictate.longformMode.get()
         val newMode = if (current == DictateLongformMode.AUTO) {
@@ -3557,6 +3625,7 @@ object DictateController {
         } else {
             DictateLongformMode.AUTO
         }
+        autoSplitTempDisabled = temporary && newMode == DictateLongformMode.MANUAL
         scope.launch {
             prefs.dictate.longformMode.set(newMode)
         }
@@ -3677,6 +3746,7 @@ object DictateController {
     }
 
     fun cancelOrDiscardSegment(context: Context) {
+        restoreTempAutoSplit()
         if (segmentedActive && _state.value is UiState.Recording) {
             stopSegmentedAndFinalize(context, discardFinal = true)
         } else {

@@ -34,7 +34,10 @@ enum class DictateFloatingButtonShowWhen {
     KEYBOARD_OPEN,
 
     /** Like [FIELD_SELECTED], and also while the Dictate keyboard is up. */
-    ALSO_WITH_DICTATE_KEYBOARD;
+    ALSO_WITH_DICTATE_KEYBOARD,
+
+    /** Always visible whenever the screen is on and the app is allowed, even without a focused field. */
+    ALWAYS;
 
     /** Whether a focused field needs an on-screen keyboard beside it before it counts. */
     val keyboardRequired: Boolean
@@ -42,7 +45,11 @@ enum class DictateFloatingButtonShowWhen {
 
     /** Whether the button stays up while the Dictate keyboard itself is on screen. */
     val besideDictateKeyboard: Boolean
-        get() = this == ALSO_WITH_DICTATE_KEYBOARD
+        get() = this == ALSO_WITH_DICTATE_KEYBOARD || this == ALWAYS
+
+    /** Whether the button stays visible even when no editable field is focused. */
+    val alwaysShow: Boolean
+        get() = this == ALWAYS
 
     companion object {
         /**

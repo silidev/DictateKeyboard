@@ -619,6 +619,12 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "dictate__floating_button_shake_flush_segment",
             default = true,
         )
+        // When starting a recording via the overlay while a soft keyboard is open, hide the keyboard and
+        // shift the overlay down by the measured keyboard height; restore its position when stopping.
+        val floatingButtonHideKeyboardShift = boolean(
+            key = "dictate__floating_button_hide_keyboard_shift",
+            default = true,
+        )
         // Overall size of the floating button (scales the skin dimensions).
         val floatingButtonSize = enum(
             key = "dictate__floating_button_size",
@@ -1149,6 +1155,12 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
         val autoFormattingEnabled = boolean(
             key = "dictate__auto_formatting_enabled",
             default = false,
+        )
+        // ID of the prompt in prompts.db triggered by "Stop + Smooth dictation" in the overlay menu.
+        // Stored by ID (not name) so renaming the prompt never breaks the shortcut. -1 = unset.
+        val smoothingPromptId = int(
+            key = "dictate__smoothing_prompt_id",
+            default = -1,
         )
     }
 

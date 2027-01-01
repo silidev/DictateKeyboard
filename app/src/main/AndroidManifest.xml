@@ -425,6 +425,18 @@
             </intent-filter>
         </receiver>
 
+        <!-- Quick Settings tile to start/stop dictation even without a focused text field. -->
+        <service
+            android:name="dev.patrickgold.florisboard.dictate.overlay.DictateQuickSettingsTileService"
+            android:icon="@drawable/ic_dictate_overlay_mic"
+            android:label="@string/dictate__qs_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>
