@@ -1265,6 +1265,10 @@
     <string name="dictate__overlay_stop">Stopp</string>
     <string name="dictate__overlay_stop_auto_send">Stopp + Auto-Abschicken</string>
     <string name="dictate__overlay_stop_smooth">Stopp + Diktat glätten</string>
+    <string name="dictate__overlay_stop_pin">Stopp &amp; Anpinnen</string>
+    <string name="dictate__overlay_pinned_menu">Gepinnt (%1$d)</string>
+    <string name="dictate__overlay_pinned_empty">Keine angepinnten Transkriptionen</string>
+    <string name="dictate__overlay_pinned_manage">Verlauf öffnen…</string>
     <string name="dictate__overlay_restore_all_buttons">Restore all buttons</string>
     <string name="dictate__overlay_snippets_menu">Snippets…</string>
     <string name="dictate__overlay_snippets_search_hint">Snippets durchsuchen…</string>
@@ -1924,6 +1928,11 @@
     <string name="dictate__history_hold_for_original">gedrückt halten für Original</string>
     <string name="dictate__history_menu_summary">Frühere Diktate abspielen, erneut einfügen und verwalten</string>
     <string name="dictate__history_empty">Noch keine Diktate — deine letzten Diktate erscheinen hier.</string>
+    <string name="dictate__history_pinned_toast">Im Verlauf angepinnt</string>
+    <string name="dictate__history_section_pinned">Angepinnt</string>
+    <string name="dictate__history_section_recent">Zuletzt</string>
+    <string name="dictate__history_pin">Anpinnen</string>
+    <string name="dictate__history_unpin">Loslösen</string>
     <string name="dictate__history_enable_title">Verlauf speichern</string>
     <string name="dictate__history_enable_summary">Diktate protokollieren, um sie später erneut einzufügen oder anzusehen.</string>
     <string name="dictate__history_audio_title">Audio speichern</string>

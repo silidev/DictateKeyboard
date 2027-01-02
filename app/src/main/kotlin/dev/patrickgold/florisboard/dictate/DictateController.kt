@@ -427,6 +427,8 @@ object DictateController {
         var inFlightCount = 0      // segments cut but not yet committed
         var stopped = false        // stop requested; finish once the queue drains
         var sendEnter = false      // press Enter after the final commit (meter tap)
+        var commitToField = true   // false for "Stop & Pin" (park without inserting)
+        var pinToHistory = false   // true for "Stop & Pin" (always save pinned in history)
         var recordedSeconds = 0L
         val audioFiles = HashMap<Int, File>()  // every segment's WAV (index -> file) until the end
         @Volatile var incomplete = false
@@ -708,6 +710,8 @@ object DictateController {
         val pendingHistoryId: Long? = null,
         /** Keep [audioFile] whatever the retention setting says: a long-form text with a gap in it. */
         val forceAudio: Boolean = false,
+        /** Save directly as pinned in history (bypasses [historyEnabled] and sensitive-field gate). */
+        val pinToHistory: Boolean = false,
     )
 
     /**
@@ -1058,6 +1062,17 @@ object DictateController {
         }
     }
 
+    /**
+     * Stops an active recording and transcribes it without inserting into any field;
+     * saves the transcript directly pinned in history (even if history is globally off).
+     */
+    fun stopRecordingAndPin(context: Context) {
+        if (discardingBar) return
+        if (_state.value is UiState.Recording) {
+            stopAndTranscribe(context, commitToField = false, pinToHistory = true)
+        }
+    }
+
     /** Inserts a literal snippet text into the currently focused field via the overlay sink. */
     fun insertSnippetFromOverlay(context: Context, text: String) {
         if (text.isEmpty()) return
@@ -1068,6 +1083,37 @@ object DictateController {
                 runCatching {
                     val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("Snippet", text))
+                }
+                Toast.makeText(
+                    appContext,
+                    appContext.getString(R.string.dictate__overlay_snippet_copied),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Inserts a stored history entry via the accessibility sink (used by the floating-button
+     * pinned picker). Auto-unpins the entry when the insert succeeds (to-do workflow).
+     */
+    fun insertHistoryEntryFromOverlay(context: Context, entry: DictateHistoryEntry) {
+        if (entry.text.isEmpty()) return
+        val appContext = context.applicationContext
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { DictateAccessibilityService.injectText(entry.text) }.getOrDefault(false)
+            }
+            if (ok) {
+                if (entry.pinned) {
+                    withContext(Dispatchers.IO) {
+                        DictateHistoryStore.setPinned(appContext, entry.id, false)
+                    }
+                }
+            } else {
+                runCatching {
+                    val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Dictate", entry.text))
                 }
                 Toast.makeText(
                     appContext,
@@ -2080,19 +2126,31 @@ object DictateController {
         context: Context,
         forceLocal: Boolean = false,
         sendEnter: Boolean = false,
+        commitToField: Boolean = true,
+        pinToHistory: Boolean = false,
     ) {
         restoreTempAutoSplit()
-        val effectiveSendEnter = sendEnter || prefs.dictate.autoEnter.get()
+        val effectiveSendEnter = commitToField && (sendEnter || prefs.dictate.autoEnter.get())
         _pendingSendEnter.value = effectiveSendEnter
         setPushToTalk(phase = PushToTalkPhase.NONE)
         // Long-form segmented (#170): finish the segment queue instead of uploading one big file.
         if (segmentedActive) {
-            stopSegmentedAndFinalize(context, sendEnter = effectiveSendEnter)
+            stopSegmentedAndFinalize(
+                context,
+                sendEnter = effectiveSendEnter,
+                commitToField = commitToField,
+                pinToHistory = pinToHistory,
+            )
             return
         }
         // Real-time recording (#128): finalize the stream instead of uploading the whole file.
         if (realtimeSession != null) {
-            stopRealtimeAndFinalize(context, sendEnter = effectiveSendEnter)
+            stopRealtimeAndFinalize(
+                context,
+                sendEnter = effectiveSendEnter,
+                commitToField = commitToField,
+                pinToHistory = pinToHistory,
+            )
             return
         }
         val latencyTrace = BatchLatencyTrace()
@@ -2120,6 +2178,7 @@ object DictateController {
                 transcribe(
                     context, carry, carryOverSeconds,
                     forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = effectiveSendEnter,
+                    commitToField = commitToField, pinToHistory = pinToHistory,
                 )
             } else {
                 carry?.delete()
@@ -2132,6 +2191,7 @@ object DictateController {
             transcribe(
                 context, audioFile, recordedSeconds,
                 forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = effectiveSendEnter,
+                commitToField = commitToField, pinToHistory = pinToHistory,
             )
             return
         }
@@ -2146,6 +2206,7 @@ object DictateController {
             transcribe(
                 context, merged, recordedSeconds,
                 forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = effectiveSendEnter,
+                commitToField = commitToField, pinToHistory = pinToHistory,
             )
         } else {
             // Merge failed (rare): transcribe at least the newly recorded segment.
@@ -2153,6 +2214,7 @@ object DictateController {
             transcribe(
                 context, audioFile, recordedSeconds,
                 forceLocal = forceLocal, latencyTrace = latencyTrace, sendEnter = effectiveSendEnter,
+                commitToField = commitToField, pinToHistory = pinToHistory,
             )
         }
     }
@@ -2242,6 +2304,7 @@ object DictateController {
         fallbackAccount: ProviderAccount? = null,
         sendEnter: Boolean = false,
         commitToField: Boolean = true,
+        pinToHistory: Boolean = false,
         detachedJobId: Long? = null,
         priorDetached: CompletableDeferred<Unit>? = null,
         existingDone: CompletableDeferred<Unit>? = null,
@@ -2649,6 +2712,7 @@ object DictateController {
                     isReplay = isReplay,
                     replayHistoryId = replayHistoryId,
                     pendingHistoryId = pendingHistoryId,
+                    pinToHistory = pinToHistory,
                 )
                 val finalizeStartedNanos = SystemClock.elapsedRealtimeNanos()
                 capturedPriorDetached?.await()
@@ -2694,6 +2758,7 @@ object DictateController {
                     fallbackAccount = h.account,
                     sendEnter = sendEnter,
                     commitToField = commitToField,
+                    pinToHistory = pinToHistory,
                     detachedJobId = jobId,
                     priorDetached = capturedPriorDetached,
                     existingDone = jobDone,
@@ -3062,6 +3127,11 @@ object DictateController {
             if (recordedSeconds > 0L) creditAudioSeconds(recordedSeconds)
         }
         recordHistory(appContext, dictated, originalForHistory, recordedSeconds, capture, reworded = isLive)
+        if (!commitToField && capture?.pinToHistory == true && dictated.isNotBlank()) {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(appContext, R.string.dictate__history_pinned_toast, Toast.LENGTH_SHORT).show()
+            }
+        }
         if (!isDetached()) discardRetainedAudio()
         if (isDetached()) return
         if (reportSwallowedRewording(appContext)) return
@@ -3407,7 +3477,12 @@ object DictateController {
      * shared [finalizeAndCommit]. Keeps the recorded WAV so any stream failure (or an empty transcript)
      * falls back to a normal batch [transcribe] of the audio — the user never loses their dictation.
      */
-    private fun stopRealtimeAndFinalize(context: Context, sendEnter: Boolean = false) {
+    private fun stopRealtimeAndFinalize(
+        context: Context,
+        sendEnter: Boolean = false,
+        commitToField: Boolean = true,
+        pinToHistory: Boolean = false,
+    ) {
         val session = realtimeSession
         realtimeSession = null
         realtimeContext = null
@@ -3485,12 +3560,16 @@ object DictateController {
                         transcribe(
                             context, wavFile, recordedSeconds,
                             gate = false, handedOver = handedOver, sendEnter = sendEnter,
+                            commitToField = commitToField, pinToHistory = pinToHistory,
                             detachedJobId = jobId, priorDetached = priorDetached, existingDone = jobDone,
                         )
                     } else {
                         if (!isDetached()) _state.value = UiState.Error(appContext.getString(R.string.dictate__error_no_audio))
                     }
                     return@launch
+                }
+                if (!commitToField) {
+                    withdrawPreview(appContext)
                 }
                 // History (issue #140): capture the metadata + WAV before deleting the cache file, so
                 // audio retention (if on) can copy it in during finalize; then drop the cache original.
@@ -3505,12 +3584,15 @@ object DictateController {
                     ),
                     language = prefs.dictate.activeInputLanguage.get().takeIf { it != DictateLanguages.DETECT } ?: "",
                     source = DictateHistorySource.REALTIME,
+                    pinToHistory = pinToHistory,
                 )
                 priorDetached?.await()
                 finalizeAndCommit(
                     appContext, transcript, recordedSeconds, live, alreadyFormatted = false,
-                    finalizeViaComposing = true, capture = rtCapture, handedOver = realtimeHandedOver,
+                    finalizeViaComposing = commitToField, capture = rtCapture,
+                    handedOver = if (commitToField) realtimeHandedOver else "",
                     sendEnter = sendEnter,
+                    commitToField = commitToField,
                     isDetached = isDetached,
                 )
                 wavFile?.delete()
@@ -3526,6 +3608,7 @@ object DictateController {
                     transcribe(
                         context, wavFile, recordedSeconds,
                         gate = false, handedOver = handedOver, sendEnter = sendEnter,
+                        commitToField = commitToField, pinToHistory = pinToHistory,
                         detachedJobId = jobId, priorDetached = priorDetached, existingDone = jobDone,
                     )
                 } else {
@@ -3767,6 +3850,8 @@ object DictateController {
         context: Context,
         discardFinal: Boolean = false,
         sendEnter: Boolean = false,
+        commitToField: Boolean = true,
+        pinToHistory: Boolean = false,
     ) {
         val appContext = context.applicationContext
         val session = activeSegmentSession ?: return
@@ -3793,7 +3878,9 @@ object DictateController {
                     session.audioFiles[i] = w
                 }
                 session.stopped = true
-                val effectiveSendEnter = (sendEnter || prefs.dictate.autoEnter.get()) && !discardFinal && !session.detached
+                session.commitToField = commitToField
+                session.pinToHistory = pinToHistory
+                val effectiveSendEnter = commitToField && (sendEnter || prefs.dictate.autoEnter.get()) && !discardFinal && !session.detached
                 session.sendEnter = effectiveSendEnter
                 if (!session.detached) _pendingSendEnter.value = effectiveSendEnter
                 session.inFlightCount++
@@ -3992,19 +4079,26 @@ object DictateController {
                     neutral = abandoned,
                 )
             } else null
+            if (!session.commitToField) {
+                runCatching { sink(appContext).clearDictationPreview(session.shown.toString()) }
+                session.shown.setLength(0)
+            }
             val capture = HistoryCapture(
                 audioFile = mergedWav, // the merged segment audio, or null when retention is off and nothing is missing
                 engine = fallbackEngine?.let { configured.fellBackTo(it, partly = partlyAsConfigured) } ?: configured,
                 language = language,
                 source = source,
                 forceAudio = incomplete,
+                pinToHistory = session.pinToHistory,
             )
             session.previousDetached?.await()
             finalizeAndCommit(
                 appContext, assembled, recordedSeconds, live = false,
-                alreadyFormatted = false, finalizeViaComposing = true, capture = capture, handedOver = handedOver,
+                alreadyFormatted = false, finalizeViaComposing = session.commitToField, capture = capture,
+                handedOver = if (session.commitToField) handedOver else "",
                 endNotice = endNotice,
                 sendEnter = sendEnter,
+                commitToField = session.commitToField,
                 isDetached = { session.detached },
                 detachedSession = session,
             )
@@ -4960,13 +5054,14 @@ object DictateController {
                     originalText = originalText,
                     keepAudio = prefs.dictate.historyAudioRetention.get(),
                     engine = capture.engine,
+                    pinned = capture.pinToHistory,
                 )
             }
             return
         }
         if (text.isBlank()) return
-        if (!prefs.dictate.historyEnabled.get()) return
-        if (capture.replayHistoryId == null && isSensitiveDictationField(appContext)) return
+        if (!prefs.dictate.historyEnabled.get() && !capture.pinToHistory) return
+        if (!capture.pinToHistory && capture.replayHistoryId == null && isSensitiveDictationField(appContext)) return
         capture.replayHistoryId?.let { id ->
             DictateHistoryStore.updateText(appContext, id, text, originalText, capture.engine)
             return
@@ -4984,6 +5079,7 @@ object DictateController {
             source = capture.source,
             reworded = reworded,
             audioFile = capture.audioFile,
+            pinned = capture.pinToHistory,
             forceAudio = capture.forceAudio,
         )
     }

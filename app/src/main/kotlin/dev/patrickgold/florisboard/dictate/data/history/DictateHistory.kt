@@ -101,6 +101,9 @@ interface DictateHistoryDao {
     @Query("SELECT * FROM $DICTATE_HISTORY_TABLE ORDER BY createdAt DESC")
     suspend fun getAllNewestFirst(): List<DictateHistoryEntry>
 
+    @Query("SELECT * FROM $DICTATE_HISTORY_TABLE WHERE pinned = 1 ORDER BY createdAt DESC")
+    suspend fun getPinned(): List<DictateHistoryEntry>
+
     @Query("SELECT * FROM $DICTATE_HISTORY_TABLE WHERE ${BaseColumns._ID} = :id")
     suspend fun getById(id: Long): DictateHistoryEntry?
 
@@ -233,6 +236,8 @@ object DictateHistoryStore {
     /** Reactive stream of all entries, newest first — for the settings screen and the in-keyboard panel. */
     fun flow(context: Context): Flow<List<DictateHistoryEntry>> = db(context).dao().getAllAsFlow()
 
+    suspend fun getPinned(context: Context): List<DictateHistoryEntry> = db(context).dao().getPinned()
+
     suspend fun getById(context: Context, id: Long): DictateHistoryEntry? = db(context).dao().getById(id)
 
     /**
@@ -254,6 +259,7 @@ object DictateHistoryStore {
         source: String,
         reworded: Boolean,
         audioFile: File?,
+        pinned: Boolean = false,
         failed: Boolean = false,
         // Keep the audio regardless of the audio-retention pref (used for failed entries, whose audio is
         // the only recovery path).
@@ -276,6 +282,7 @@ object DictateHistoryStore {
                 audioBytes = 0L,
                 source = source,
                 reworded = reworded,
+                pinned = pinned,
                 failed = failed,
             )
         )
@@ -340,10 +347,14 @@ object DictateHistoryStore {
         originalText: String = "",
         keepAudio: Boolean,
         engine: HistoryEngine,
+        pinned: Boolean = false,
     ) {
         if (text.isBlank()) return
         val dao = db(context).dao()
         dao.updateText(id, text, originalText, engine)
+        if (pinned) {
+            dao.setPinned(id, true)
+        }
         if (!keepAudio) {
             dao.getById(id)?.audioPath?.let { runCatching { File(it).delete() } }
             dao.clearAudio(id)

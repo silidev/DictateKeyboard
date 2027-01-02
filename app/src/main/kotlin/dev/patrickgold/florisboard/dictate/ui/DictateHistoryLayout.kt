@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import dev.patrickgold.jetpref.datastore.model.collectAsState as collectPrefAsState
 import org.florisboard.lib.compose.stringRes
 import org.florisboard.lib.snygg.ui.SnyggBox
@@ -91,6 +93,7 @@ fun DictateHistoryLayout(
     }.collectAsState(initial = null)
 
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     SnyggColumn(
         elementName = FlorisImeUi.Media.elementName,
@@ -162,6 +165,18 @@ fun DictateHistoryLayout(
             // Lazy on purpose: a full history is up to several hundred entries, and composing them all
             // eagerly blocked the UI thread for well over a second — which is what froze the loading
             // spinner (and everything else) while the panel opened. Only visible rows are composed now.
+            val (pinnedEntries, unpinnedEntries) = remember(loadedEntries) {
+                loadedEntries.partition { it.pinned }
+            }
+            fun insertAndAutoUnpin(entry: DictateHistoryEntry, text: String) {
+                DictateController.insertHistoryText(context, text)
+                if (entry.pinned) {
+                    scope.launch(Dispatchers.IO) {
+                        DictateHistoryStore.setPinned(context, entry.id, false)
+                    }
+                }
+                keyboardManager.activeState.imeUiMode = ImeUiMode.TEXT
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -169,19 +184,57 @@ fun DictateHistoryLayout(
                     .weight(1f)
                     .dictateLazyPanelScrollbar(listState, accent),
             ) {
-                items(loadedEntries, key = { it.id }) { entry ->
+                if (pinnedEntries.isNotEmpty()) {
+                    item(key = "header_pinned") {
+                        SnyggText(
+                            elementName = FlorisImeUi.KeyHint.elementName,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            text = stringRes(R.string.dictate__history_section_pinned),
+                        )
+                    }
+                    items(pinnedEntries, key = { it.id }) { entry ->
+                        HistoryPanelRow(
+                            entry = entry,
+                            accent = accent,
+                            onInsert = { insertAndAutoUnpin(entry, entry.text) },
+                            // Long-press inserts the raw transcript instead, for entries a prompt rewrote
+                            // (issue #240). The row is marked so this isn't a hidden gesture.
+                            onInsertOriginal = { insertAndAutoUnpin(entry, entry.originalText) },
+                            onTogglePin = {
+                                scope.launch(Dispatchers.IO) {
+                                    DictateHistoryStore.setPinned(context, entry.id, !entry.pinned)
+                                }
+                            },
+                            onRetranscribe = {
+                                DictateController.retranscribeHistoryEntry(context, entry)
+                                keyboardManager.activeState.imeUiMode = ImeUiMode.TEXT
+                            },
+                        )
+                    }
+                    if (unpinnedEntries.isNotEmpty()) {
+                        item(key = "header_recent") {
+                            SnyggText(
+                                elementName = FlorisImeUi.KeyHint.elementName,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                text = stringRes(R.string.dictate__history_section_recent),
+                            )
+                        }
+                    }
+                }
+                items(unpinnedEntries, key = { it.id }) { entry ->
                     HistoryPanelRow(
                         entry = entry,
                         accent = accent,
-                        onInsert = {
-                            DictateController.insertHistoryText(context, entry.text)
-                            keyboardManager.activeState.imeUiMode = ImeUiMode.TEXT
-                        },
+                        onInsert = { insertAndAutoUnpin(entry, entry.text) },
                         // Long-press inserts the raw transcript instead, for entries a prompt rewrote
                         // (issue #240). The row is marked so this isn't a hidden gesture.
-                        onInsertOriginal = {
-                            DictateController.insertHistoryText(context, entry.originalText)
-                            keyboardManager.activeState.imeUiMode = ImeUiMode.TEXT
+                        onInsertOriginal = { insertAndAutoUnpin(entry, entry.originalText) },
+                        onTogglePin = {
+                            scope.launch(Dispatchers.IO) {
+                                DictateHistoryStore.setPinned(context, entry.id, !entry.pinned)
+                            }
                         },
                         onRetranscribe = {
                             DictateController.retranscribeHistoryEntry(context, entry)
@@ -200,6 +253,7 @@ private fun HistoryPanelRow(
     accent: Color,
     onInsert: () -> Unit,
     onInsertOriginal: () -> Unit,
+    onTogglePin: () -> Unit,
     onRetranscribe: () -> Unit,
 ) {
     val inputFeedbackController = LocalInputFeedbackController.current
@@ -233,14 +287,18 @@ private fun HistoryPanelRow(
         ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (entry.pinned) {
+        SnyggIconButton(
+            elementName = FlorisImeUi.MediaBottomRowButton.elementName,
+            onClick = onTogglePin,
+            modifier = Modifier.size(40.dp),
+        ) {
             Icon(
                 imageVector = Icons.Default.PushPin,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(start = 6.dp)
-                    .size(16.dp),
-                tint = accent,
+                contentDescription = stringRes(
+                    if (entry.pinned) R.string.dictate__history_unpin else R.string.dictate__history_pin,
+                ),
+                modifier = Modifier.size(20.dp),
+                tint = if (entry.pinned) accent else accent.copy(alpha = 0.35f),
             )
         }
         Column(

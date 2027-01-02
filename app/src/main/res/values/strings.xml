@@ -2007,6 +2007,10 @@
     <string name="dictate__overlay_stop" comment="Overlay recording menu: stop recording">Stop</string>
     <string name="dictate__overlay_stop_auto_send" comment="Overlay recording menu: stop recording and press Enter">Stop + Auto-send</string>
     <string name="dictate__overlay_stop_smooth" comment="Overlay recording menu: stop recording and run smoothing prompt">Stop + Smooth</string>
+    <string name="dictate__overlay_stop_pin" comment="Overlay recording menu: stop recording and save pinned in history without inserting">Stop &amp; Pin</string>
+    <string name="dictate__overlay_pinned_menu" comment="Overlay idle menu entry opening pinned transcripts picker">Pinned (%1$d)</string>
+    <string name="dictate__overlay_pinned_empty" comment="Empty state in overlay pinned transcripts picker">No pinned transcripts</string>
+    <string name="dictate__overlay_pinned_manage" comment="Action at bottom of pinned transcripts picker to open history screen">Open history…</string>
     <string name="dictate__overlay_restore_all_buttons" comment="Overlay recording menu: restore compact bar from minimized mode">Restore all buttons</string>
     <string name="dictate__overlay_snippets_menu" comment="Overlay menu entry opening searchable snippets picker">Snippets…</string>
     <string name="dictate__overlay_snippets_search_hint" comment="Search box placeholder in overlay snippets picker">Search snippets…</string>
@@ -2675,6 +2679,11 @@
     <string name="dictate__history_hold_for_original" comment="Hint in the history panel: long-press a row to insert the raw transcript">hold for original</string>
     <string name="dictate__history_menu_summary" comment="Summary for the history entry in Dictate settings">Replay, re-insert and manage past dictations</string>
     <string name="dictate__history_empty" comment="Shown when no dictations have been recorded yet">No dictations yet — your recent dictations will appear here.</string>
+    <string name="dictate__history_pinned_toast" comment="Toast shown after Stop &amp; Pin saves a transcript without inserting">Pinned to history</string>
+    <string name="dictate__history_section_pinned" comment="Section header above pinned history entries">Pinned</string>
+    <string name="dictate__history_section_recent" comment="Section header above unpinned history entries">Recent</string>
+    <string name="dictate__history_pin" comment="Accessibility label for pinning a history entry">Pin</string>
+    <string name="dictate__history_unpin" comment="Accessibility label for unpinning a history entry">Unpin</string>
     <string name="dictate__history_enable_title" comment="Toggle: capture finished dictations into the history">Keep a history</string>
     <string name="dictate__history_enable_summary" comment="Short summary for the keep-a-history toggle">Log dictations to re-insert or review later.</string>
     <string name="dictate__history_audio_title" comment="Toggle: also keep the source audio of each dictation">Keep audio</string>

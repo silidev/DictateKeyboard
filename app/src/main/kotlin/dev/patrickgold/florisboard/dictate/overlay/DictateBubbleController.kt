@@ -1032,14 +1032,17 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             val prompts = withContext(Dispatchers.IO) {
                 runCatching { PromptsDatabaseHelper.getInstance(context).getAll() }.getOrDefault(emptyList())
             }.filter { !it.name.isNullOrBlank() }
+            val pinnedEntries = withContext(Dispatchers.IO) {
+                runCatching { DictateHistoryStore.getPinned(context) }.getOrDefault(emptyList())
+            }
             if (menuAdded) return@launch
             // Always show the menu — the Live Prompt entry (freeform voice command, #230) is always
             // available even with no saved rewording prompts.
-            addPromptMenu(prompts)
+            addPromptMenu(prompts, pinnedEntries)
         }
     }
 
-    private fun addPromptMenu(prompts: List<PromptModel>) {
+    private fun addPromptMenu(prompts: List<PromptModel>, pinnedEntries: List<DictateHistoryEntry>) {
         // The rows, and nothing else: the card they sit on is built further down and stays put while
         // these scroll inside it.
         val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -1097,6 +1100,19 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             },
             rowParams(),
         )
+        if (pinnedEntries.isNotEmpty()) {
+            list.addView(
+                menuItem(
+                    context.getString(R.string.dictate__overlay_pinned_menu, pinnedEntries.size),
+                    R.drawable.ic_dictate_pin,
+                    bold = true,
+                ) {
+                    hidePromptMenu()
+                    showPinnedPickerMenu(pinnedEntries)
+                },
+                rowParams(),
+            )
+        }
         list.addView(
             menuItem(
                 context.getString(R.string.dictate__overlay_snippets_menu),
@@ -1418,6 +1434,15 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             vibrateTapIfEnabled()
             DictateController.stopRecordingAndSmooth(context)
         }
+        menuRow(
+            context.getString(R.string.dictate__overlay_stop_pin),
+            R.drawable.ic_dictate_pin,
+            iconColor,
+            bold = true,
+        ) {
+            vibrateTapIfEnabled()
+            DictateController.stopRecordingAndPin(context)
+        }
         list.addView(menuDivider(), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(1).coerceAtLeast(1),
@@ -1606,6 +1631,131 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
             setOnClickListener {
                 hidePromptMenu()
                 openSettingsScreen("settings/dictate/prompts")
+            }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+        val cardWidth = (screenWidth() * 0.88f).toInt()
+        val card = FrameLayout(context).apply {
+            background = roundedRect(surfaceColor, dpf(16f))
+            clipToOutline = true
+            isClickable = true
+            elevation = dpf(8f)
+            addView(container, FrameLayout.LayoutParams(cardWidth, FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val scrim = FrameLayout(context).apply {
+            setBackgroundColor(0x44000000)
+            setOnClickListener { hidePromptMenu() }
+            addView(card, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ))
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        menuView = scrim
+        runCatching {
+            service.noteOwnWindowChange()
+            windowManager.addView(scrim, lp)
+            menuAdded = true
+        }
+    }
+
+    private fun showPinnedPickerMenu(pinnedEntries: List<DictateHistoryEntry>) {
+        if (menuAdded) {
+            hidePromptMenu()
+            return
+        }
+        val iconColor = color(R.color.dictate_overlay_icon)
+        val surfaceColor = color(R.color.dictate_overlay_menu_surface)
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = dp(12)
+            setPadding(p, p, p, p)
+        }
+        container.addView(TextView(context).apply {
+            text = context.getString(R.string.dictate__overlay_pinned_menu, pinnedEntries.size)
+            setTextColor(iconColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(12), dp(6), dp(12), dp(8))
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        if (pinnedEntries.isEmpty()) {
+            list.addView(TextView(context).apply {
+                text = context.getString(R.string.dictate__overlay_pinned_empty)
+                setTextColor(ColorUtils.setAlphaComponent(iconColor, 160))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(dp(12), dp(14), dp(12), dp(14))
+            })
+        } else {
+            pinnedEntries.forEach { entry ->
+                val preview = entry.text.replace('\n', ' ').trim()
+                val age = android.text.format.DateUtils.getRelativeTimeSpanString(
+                    entry.createdAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS,
+                ).toString()
+                list.addView(TextView(context).apply {
+                    text = "$preview\n$age"
+                    setTextColor(iconColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    maxLines = 3
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_dictate_pin, 0, 0, 0)
+                    compoundDrawablePadding = dp(10)
+                    TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(iconColor))
+                    setOnClickListener {
+                        hidePromptMenu()
+                        vibrateTapIfEnabled()
+                        DictateController.insertHistoryEntryFromOverlay(context, entry)
+                    }
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ))
+            }
+        }
+        val maxHeight = (screenHeight() * 0.50f).toInt()
+        val scroll = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(
+                    widthMeasureSpec,
+                    MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST),
+                )
+            }
+        }.apply { addView(list) }
+        container.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+        container.addView(menuDivider(), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(1).coerceAtLeast(1),
+        ).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(4)
+        })
+        container.addView(TextView(context).apply {
+            text = context.getString(R.string.dictate__overlay_pinned_manage)
+            setTextColor(prefs.dictate.floatingButtonColor.get().toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(12), dp(10), dp(12), dp(8))
+            setOnClickListener {
+                hidePromptMenu()
+                openSettingsScreen("settings/dictate/history")
             }
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,

@@ -318,13 +318,55 @@ fun DictateHistoryScreen() = FlorisScreen {
             } else {
                 val listState = rememberLazyListState()
                 val barColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                val (pinnedFiltered, unpinnedFiltered) = remember(filtered) {
+                    filtered.partition { it.pinned }
+                }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .historyScrollbar(listState, barColor),
                     state = listState,
                 ) {
-                    items(filtered, key = { it.id }) { entry ->
+                    if (pinnedFiltered.isNotEmpty()) {
+                        item(key = "header_pinned") {
+                            Text(
+                                text = stringRes(R.string.dictate__history_section_pinned),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                        }
+                        items(pinnedFiltered, key = { it.id }) { entry ->
+                            Column(modifier = Modifier.animateItem()) {
+                                HistoryRow(
+                                    entry = entry,
+                                    isRetranscribing = retranscribingId == entry.id && isBusy,
+                                    retranscribeEnabled = !isBusy,
+                                    onOpen = { detailEntryId = entry.id },
+                                    onRetranscribe = { startRetranscribe(entry) },
+                                    onTogglePin = { scope.launch { DictateHistoryStore.setPinned(context, entry.id, !entry.pinned) } },
+                                    onShare = { shareText(context, entry.text) },
+                                    onCopy = {
+                                        copyToClipboard(context, entry.text)
+                                        Toast.makeText(context, R.string.dictate__history_copied, Toast.LENGTH_SHORT).show()
+                                    },
+                                    onDelete = { scope.launch { DictateHistoryStore.delete(context, entry) } },
+                                )
+                                HorizontalDivider()
+                            }
+                        }
+                        if (unpinnedFiltered.isNotEmpty()) {
+                            item(key = "header_recent") {
+                                Text(
+                                    text = stringRes(R.string.dictate__history_section_recent),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                    items(unpinnedFiltered, key = { it.id }) { entry ->
                         Column(modifier = Modifier.animateItem()) {
                             HistoryRow(
                                 entry = entry,
@@ -332,6 +374,7 @@ fun DictateHistoryScreen() = FlorisScreen {
                                 retranscribeEnabled = !isBusy,
                                 onOpen = { detailEntryId = entry.id },
                                 onRetranscribe = { startRetranscribe(entry) },
+                                onTogglePin = { scope.launch { DictateHistoryStore.setPinned(context, entry.id, !entry.pinned) } },
                                 onShare = { shareText(context, entry.text) },
                                 onCopy = {
                                     copyToClipboard(context, entry.text)
@@ -671,6 +714,7 @@ private fun HistoryRow(
     retranscribeEnabled: Boolean,
     onOpen: () -> Unit,
     onRetranscribe: () -> Unit,
+    onTogglePin: () -> Unit,
     onShare: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit,
@@ -692,14 +736,6 @@ private fun HistoryRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (entry.pinned) {
-                    Icon(
-                        imageVector = Icons.Default.PushPin,
-                        contentDescription = stringRes(R.string.emoji__history__pinned),
-                        modifier = Modifier.size(12.dp).padding(end = 2.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
                 Text(
                     text = DateUtils.getRelativeDateTimeString(
                         context, entry.createdAt, DateUtils.MINUTE_IN_MILLIS, DateUtils.WEEK_IN_MILLIS, 0,
@@ -717,8 +753,22 @@ private fun HistoryRow(
                 )
             }
         }
-        // Uniform 44dp buttons with 24dp icons so share / copy / delete all read the same size. Failed
+        // Uniform 44dp buttons with 24dp icons so pin / share / copy / delete all read the same size. Failed
         // entries with retained audio offer a direct re-transcribe button instead of disabled share/copy.
+        IconButton(onClick = onTogglePin, modifier = Modifier.size(44.dp)) {
+            Icon(
+                imageVector = Icons.Default.PushPin,
+                contentDescription = stringRes(
+                    if (entry.pinned) R.string.dictate__history_unpin else R.string.dictate__history_pin,
+                ),
+                modifier = Modifier.size(22.dp),
+                tint = if (entry.pinned) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                },
+            )
+        }
         if (entry.failed && entry.audioPath != null) {
             IconButton(
                 onClick = onRetranscribe,
