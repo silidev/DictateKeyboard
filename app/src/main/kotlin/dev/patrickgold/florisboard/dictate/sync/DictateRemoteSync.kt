@@ -120,12 +120,13 @@ object DictateRemoteSync {
 
     suspend fun syncNow(context: Context, reason: String): Result<String> = syncMutex.withLock {
         if (!isConfigured()) return@withLock Result.success("skipped:unconfigured")
+        val cmdCount = processRemoteCommands(context)
         val client = GitHubSyncClient(BuildConfig.MTL_REPO, BuildConfig.MTL_TOKEN)
         val base = loadBase(context)
         val localState = readLocalState(context)
 
         val remoteSnap = client.fetchFile().getOrElse { e ->
-            Log.w(TAG, "Sync ($reason) fetch failed: ${e.message}")
+            Log.w(TAG, "Sync ($reason) fetch failed (cmds=$cmdCount): ${e.message}")
             return@withLock Result.failure(e)
         }
         val remoteState = remoteSnap?.let {
@@ -152,7 +153,7 @@ object DictateRemoteSync {
             )
             if (putRes.isFailure) {
                 val err = putRes.exceptionOrNull()!!
-                Log.w(TAG, "Sync ($reason) upload failed: ${err.message}")
+                Log.w(TAG, "Sync ($reason) upload failed (cmds=$cmdCount): ${err.message}")
                 return@withLock Result.failure(err)
             }
             sendNtfyPing()
@@ -162,7 +163,6 @@ object DictateRemoteSync {
         if (result.conflicts.isNotEmpty()) {
             notifyConflicts(context, result.conflicts)
         }
-        val cmdCount = processRemoteCommands(context)
         val msg = "OK:changes=${result.changes.size}:conflicts=${result.conflicts.size}:cmds=$cmdCount"
         Log.i(TAG, "Sync ($reason) finished: $msg")
         Result.success(msg)
