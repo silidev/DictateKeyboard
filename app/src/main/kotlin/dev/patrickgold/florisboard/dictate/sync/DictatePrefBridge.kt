@@ -81,6 +81,7 @@ object DictatePrefBridge {
     private fun parseValue(pref: PreferenceData<*>, raw: String): Any? {
         val type = pref.type
         return when {
+            pref.serializer != null -> pref.serializer!!.deserialize(raw)
             type.isBoolean() -> when (raw.trim().lowercase()) {
                 "true", "1", "on", "yes" -> true
                 "false", "0", "off", "no" -> false
@@ -91,7 +92,6 @@ object DictatePrefBridge {
             type.isFloat() -> raw.trim().toFloat()
             type.isDouble() -> raw.trim().toDouble()
             type.isString() -> raw
-            pref.serializer != null -> pref.serializer!!.deserialize(raw)
             else -> throw UnsupportedOperationException("Unsupported type '${type.id}' for '${pref.key}'")
         }
     }

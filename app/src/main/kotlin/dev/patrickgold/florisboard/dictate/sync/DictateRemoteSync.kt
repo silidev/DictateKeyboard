@@ -11,6 +11,7 @@ import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.dictate.data.mappings.DictateMappings
 import dev.patrickgold.florisboard.dictate.data.prompts.PromptModel
 import dev.patrickgold.florisboard.dictate.data.prompts.PromptsDatabaseHelper
+import dev.patrickgold.florisboard.dictate.data.prompts.snippetBodyOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -198,6 +199,36 @@ object DictateRemoteSync {
                         DictatePrefBridge.setValue(prefs, cmd.key, target.id.toString())
                     }
                 }
+                "upsert_snippet" -> {
+                    val name = cmd.key.trim()
+                    if (name.isEmpty()) {
+                        Result.failure(IllegalArgumentException("Snippet name is blank"))
+                    } else {
+                        val rawPrompt = if (snippetBodyOf(cmd.value) != null) cmd.value else "[${cmd.value}]"
+                        val db = PromptsDatabaseHelper.getInstance(context)
+                        val all = db.getAll()
+                        val existing = all.firstOrNull {
+                            it.name.equals(name, ignoreCase = true) && snippetBodyOf(it.prompt) != null
+                        }
+                        if (existing != null) {
+                            db.update(existing.copy(name = name, prompt = rawPrompt, requiresSelection = false))
+                            Result.success("OK:updated_snippet:$name")
+                        } else {
+                            val nextPos = (all.maxOfOrNull { it.pos } ?: -1) + 1
+                            db.add(
+                                PromptModel(
+                                    id = 0,
+                                    pos = nextPos,
+                                    name = name,
+                                    prompt = rawPrompt,
+                                    requiresSelection = false,
+                                    autoApply = false,
+                                ),
+                            )
+                            Result.success("OK:added_snippet:$name")
+                        }
+                    }
+                }
                 else -> DictatePrefBridge.setValue(prefs, cmd.key, cmd.value)
             }
             res.onSuccess {
@@ -301,7 +332,7 @@ object DictateRemoteSync {
     }
 
     private fun isSnippet(prompt: String): Boolean =
-        prompt.trim().startsWith("[snippet]", ignoreCase = true)
+        snippetBodyOf(prompt) != null
 
     private fun loadBase(context: Context): SyncState {
         val f = File(context.filesDir, BASE_FILE_NAME)
